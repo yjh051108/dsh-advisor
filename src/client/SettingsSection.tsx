@@ -5,6 +5,7 @@ import { CheckIcon, ChevronDownIcon, InfoIcon } from './icons.tsx'
 import type { AdvisorConfig, AdvisorSelection, CatalogResponse, ConfigFormLike, ModelCatalog } from './model.ts'
 import { ADVISOR_CSS } from './styles.ts'
 import type { AdvisorKey } from './locales.ts'
+import { PromptPresetsEditor } from './PromptPresets.tsx'
 
 export interface AdvisorSettingsProps {
   form: ConfigFormLike<AdvisorConfig>
@@ -274,6 +275,7 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
             </div>
           )}
           {stepsError && <div id={`${stepsId}-error`} className="dsh-ma-error" role="alert">{stepsError}</div>}
+          <PromptPresetsEditor form={form} value={value} disabled={disabled} busy={busy} save={save} t={t} />
         </div>
       )}
       {error && <div className="dsh-ma-error" role="alert" data-testid="advisor-settings-error">{error}</div>}

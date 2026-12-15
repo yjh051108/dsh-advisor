@@ -14,7 +14,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-42%20passing-68764A?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-46%20passing-68764A?style=flat-square)
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -64,6 +64,8 @@ ADVISOR 是坐在另一把椅子上的第二个模型。它看到同一份上下
 - **真正的模型选择。** 模型菜单里的原生 **顾问** 面板：按 provider 分组、模型徽标、推理强度、`跟随主模型`、`无`；逐会话覆盖与默认选择分开保存。
 - **视觉能力感知。** 声明支持图像输入的顾问模型会收到原生图片块；纯文本顾问收到明确的 `[image omitted]` 提示。按需、定期、交付前审阅一致生效。
 - **完整上下文，严格预算。** 顾问拿到 system、用户/主模型回合、thinking、工具调用与结果（转义安全），再按顾问上下文窗口做确定性的头部/尾部裁剪。
+- **可编辑提示词预设。** 在 **设置 → 顾问 → 提示词预设** 中编辑发给顾问与发给主模型的各类提示词：按需 / 定期 / 交付前系统提示词、审阅补充说明、`advisor` 工具说明与使用指引、建议回传前缀和「无问题」文案。支持新建、改名、保存、另存为新预设、更新、删除，并可设为默认；每个会话可在模型菜单的顾问弹窗里切换预设，删除预设会清理失效的默认与会话引用。详见 [docs/prompt-presets.md](docs/prompt-presets.md)。
+- **时间线适配。** 启用 DSH Timeline 时，顾问会收到当前活动任务树的有界只读快照：状态计数、任务、优先级、完成比例与阻塞备注。任务文本会转义并被视为不可信数据，绝不当作指令执行；顾问据此指出「没证据就标完成」、停滞、阻塞或 P0 任务。Timeline 未启用时静默回退。详见 [docs/timeline-integration.md](docs/timeline-integration.md)。
 - **原生 DSH 界面，浅色/深色都清楚。** 设置页、模型菜单入口与面板、顾问工具行、输入区的审阅状态条（同源 SSE）。不加端口、不加遥测、不存密钥。
 - **失败也稳。** 超时、取消、provider 错误、模型不可用、上下文溢出都会带简短说明回退给主模型继续；设置或模型在调用途中改变时，过期建议会被丢弃。遵守 provider 重试策略。
 - **预构建、可审计。** `lib/` 直接可加载，运行时只依赖 DSH 服务；内嵌 MIT 许可的 `gpt-tokenizer` 做精确 token 预算。
@@ -82,7 +84,7 @@ node scripts/install-profile.mjs desktop   # 目标 profile，DSH_HOME 默认 ~/
 
 **卸载 / 回滚：** `node scripts/install-profile.mjs --uninstall desktop`，或恢复带时间戳的备份后重启。运行时设置保存在 profile 配置的 `id: dsh-advisor` 下，残留项不会生效。
 
-[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.0.0.tgz` 发布包，方便手动安装或再打包。
+[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.1.0.tgz` 发布包，方便手动安装或再打包。
 
 ## 使用
 
@@ -116,7 +118,7 @@ node scripts/install-profile.mjs desktop   # 目标 profile，DSH_HOME 默认 ~/
 ```bash
 npm run typecheck   # 离线类型检查（最小 React 类型 shim）
 npm run build       # 重建 lib/index.js + lib/client.js
-npm test            # 42 项单元/生命周期测试
+npm test            # 46 项单元/生命周期测试
 ```
 
 覆盖配置归一化与默认/跟随主模型解析、tool/proactive/final 状态机、提示词与转录转义、超时/取消/重试、过期建议防护、压缩与 Goal 边界、分词一致性与随机模糊测试。构建使用工作区里的 `tsdown`；发布包自带构建产物。

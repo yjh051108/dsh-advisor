@@ -1,10 +1,20 @@
 /** Live plugin configuration, normalization and per-session advisor lookup. */
 import Schema from '@deepseek-ai/schemastery'
-import type { AdvisorConfig, AdvisorMode, AdvisorSelection } from './types.ts'
+import type { AdvisorConfig, AdvisorMode, AdvisorPromptPreset, AdvisorSelection } from './types.ts'
 
 export const ADVISOR_NS = 'dsh-advisor'
 export const DEFAULT_REVIEW_EVERY_STEPS = 10
 export const MAX_REVIEW_EVERY_STEPS = 1000
+export const MAX_PROMPT_NAME_CHARS = 120
+export const MAX_PROMPT_FIELD_CHARS = 50_000
+export const MAX_PROMPT_PRESETS = 50
+
+export const PROMPT_PRESET_FIELDS = [
+  'toolSystemPrompt', 'proactiveSystemPrompt', 'finalSystemPrompt',
+  'toolGuidance', 'toolDescription',
+  'reviewPreamble', 'finalReviewPreamble', 'noConcernsText',
+  'proactiveNote', 'finalNote',
+] as const
 
 export const EMPTY_SELECTION: AdvisorSelection = {
   enabled: false,
@@ -27,6 +37,21 @@ const selectionSchema = Schema.object({
   reasoningEffort: '',
 })
 
+const optionalPrompt = Schema.string()
+const promptPresetSchema = Schema.object({
+  name: Schema.string().default(''),
+  toolSystemPrompt: optionalPrompt,
+  proactiveSystemPrompt: optionalPrompt,
+  finalSystemPrompt: optionalPrompt,
+  toolGuidance: optionalPrompt,
+  toolDescription: optionalPrompt,
+  reviewPreamble: optionalPrompt,
+  finalReviewPreamble: optionalPrompt,
+  noConcernsText: optionalPrompt,
+  proactiveNote: optionalPrompt,
+  finalNote: optionalPrompt,
+}).default({ name: '' })
+
 /**
  * Volatile root: DSH's ConfigForms exposes it under the profile entry id and
  * Settings applies every write live, without reloading the plugin.
@@ -37,6 +62,9 @@ export const Config: any = Schema.object({
   reviewEverySteps: Schema.natural().min(1).max(MAX_REVIEW_EVERY_STEPS).default(DEFAULT_REVIEW_EVERY_STEPS).description('Assistant steps between proactive reviews.'),
   defaultAdvisor: selectionSchema.description('Reviewer model copied into new conversations that have no session selection.'),
   sessions: Schema.dict(selectionSchema).default({}).description('Per-session advisor selection (model, reasoning effort, enabled).'),
+  promptPresets: Schema.dict(promptPresetSchema).default({}).description('Named editable prompt presets. Empty/missing fields fall back to built-ins.'),
+  defaultPromptPreset: Schema.string().default('').description('Default prompt preset id; empty uses built-ins.'),
+  promptPresetBySession: Schema.dict(Schema.string()).default({}).description('Per-session prompt preset override; empty inherits the default.'),
 }).volatile()
 
 /** Accept both the live Loader reference and a detached object (tests / older Hosts). */
@@ -67,6 +95,19 @@ export function normalizeSelection(raw: unknown): AdvisorSelection {
   }
 }
 
+function safeKey(id: string): boolean {
+  return Boolean(id) && id !== '__proto__' && id !== 'prototype' && id !== 'constructor'
+}
+
+export function normalizePromptPreset(raw: unknown): AdvisorPromptPreset {
+  const value = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
+  const preset: AdvisorPromptPreset = { name: typeof value.name === 'string' ? value.name.trim().slice(0, MAX_PROMPT_NAME_CHARS) : '' }
+  for (const field of PROMPT_PRESET_FIELDS) {
+    if (typeof value[field] === 'string') preset[field] = (value[field] as string).slice(0, MAX_PROMPT_FIELD_CHARS)
+  }
+  return preset
+}
+
 export function normalizeConfig(raw: unknown): AdvisorConfig {
   const value = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
   const rawSessions = value.sessions
@@ -75,6 +116,23 @@ export function normalizeConfig(raw: unknown): AdvisorConfig {
     for (const [id, selection] of Object.entries(rawSessions as Record<string, unknown>)) {
       if (!id || id === '__proto__' || id === 'prototype' || id === 'constructor') continue
       sessions[id] = normalizeSelection(selection)
+    }
+  }
+  const promptPresets: Record<string, AdvisorPromptPreset> = {}
+  const rawPresets = value.promptPresets
+  if (rawPresets !== null && typeof rawPresets === 'object' && !Array.isArray(rawPresets)) {
+    for (const [id, preset] of Object.entries(rawPresets as Record<string, unknown>)) {
+      if (!safeKey(id) || Object.keys(promptPresets).length >= MAX_PROMPT_PRESETS) continue
+      if (preset === null || typeof preset !== 'object' || Array.isArray(preset)) continue
+      promptPresets[id] = normalizePromptPreset(preset)
+    }
+  }
+  const defaultPromptPreset = typeof value.defaultPromptPreset === 'string' && safeKey(value.defaultPromptPreset) && promptPresets[value.defaultPromptPreset] ? value.defaultPromptPreset : ''
+  const promptPresetBySession: Record<string, string> = {}
+  if (value.promptPresetBySession !== null && typeof value.promptPresetBySession === 'object' && !Array.isArray(value.promptPresetBySession)) {
+    for (const [id, presetId] of Object.entries(value.promptPresetBySession as Record<string, unknown>)) {
+      if (!safeKey(id) || typeof presetId !== 'string' || !presetId) continue
+      if (promptPresets[presetId]) promptPresetBySession[id] = presetId
     }
   }
   const enabled = value.enabled === true
@@ -91,6 +149,9 @@ export function normalizeConfig(raw: unknown): AdvisorConfig {
     reviewEverySteps: validReviewEverySteps(value.reviewEverySteps) ? value.reviewEverySteps : DEFAULT_REVIEW_EVERY_STEPS,
     defaultAdvisor,
     sessions,
+    promptPresets,
+    defaultPromptPreset,
+    promptPresetBySession,
   }
 }
 
@@ -149,4 +210,13 @@ export function activeBinding(config: AdvisorConfig, sessionId?: string, mainSel
 
 export function selectionKey(selection: AdvisorSelection): string {
   return `${selection.provider}/${selection.model}`
+}
+
+/** The prompt preset that applies to a session: explicit per-session override, else the default, else built-ins. */
+export function promptPresetForSession(config: AdvisorConfig, sessionId?: string): AdvisorPromptPreset | undefined {
+  const presets = config.promptPresets ?? {}
+  const override = sessionId ? config.promptPresetBySession?.[sessionId] : undefined
+  if (override && presets[override]) return presets[override]
+  const fallback = config.defaultPromptPreset
+  return fallback && presets[fallback] ? presets[fallback] : undefined
 }

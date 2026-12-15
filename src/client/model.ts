@@ -16,6 +16,31 @@ export interface AdvisorConfig {
   reviewEverySteps: number
   defaultAdvisor: AdvisorSelection
   sessions: Record<string, AdvisorSelection>
+  promptPresets?: Record<string, AdvisorPromptPreset>
+  defaultPromptPreset?: string
+  promptPresetBySession?: Record<string, string>
+}
+
+export interface AdvisorPromptPreset {
+  name: string
+  toolSystemPrompt?: string
+  proactiveSystemPrompt?: string
+  finalSystemPrompt?: string
+  toolGuidance?: string
+  toolDescription?: string
+  reviewPreamble?: string
+  finalReviewPreamble?: string
+  noConcernsText?: string
+  proactiveNote?: string
+  finalNote?: string
+}
+
+export function promptPresetForSession(config: AdvisorConfig | undefined, sessionId?: string): { id: string; name: string } | undefined {
+  if (!config) return undefined
+  const presets = config.promptPresets ?? {}
+  const override = sessionId ? config.promptPresetBySession?.[sessionId] : undefined
+  const id = override && presets[override] ? override : config.defaultPromptPreset && presets[config.defaultPromptPreset] ? config.defaultPromptPreset : ''
+  return id && presets[id] ? { id, name: presets[id]!.name || id } : undefined
 }
 
 export interface ConfigFormSnapshot<T> {

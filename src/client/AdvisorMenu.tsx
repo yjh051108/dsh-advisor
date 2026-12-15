@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { CheckIcon, ChevronRightIcon, ClockIcon, SparkleIcon } from './icons.tsx'
 import {
   findModel,
+  promptPresetForSession,
   selectionForSession,
   selectionFollowsMain,
   selectionModelName,
@@ -195,6 +196,19 @@ export function AdvisorMenuPane(props: AdvisorMenuPaneProps) {
     }
   }, [disabled, form, reportFailure, sessionId, t])
 
+  const savePromptPreset = useCallback(async (presetId: string): Promise<void> => {
+    if (disabled || !sessionId) return
+    setBusy(true)
+    try {
+      const accepted = await form.mutate([{ op: 'set', path: ['promptPresetBySession', sessionId], value: presetId }])
+      if (!accepted) reportFailure(t('menu.updateFailed'))
+    } catch (error) {
+      reportFailure(`${t('menu.updateFailed')}: ${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      setBusy(false)
+    }
+  }, [disabled, form, reportFailure, sessionId, t])
+
   if (snapshot.status === 'loading' || (snapshot.status === 'ready' && config === undefined)) {
     return (
       <div className="dsh-ma-root dsh-ma-pane" data-testid="advisor-menu-pane">
@@ -225,6 +239,12 @@ export function AdvisorMenuPane(props: AdvisorMenuPaneProps) {
 
   const selectedFound = findModel(state.catalog, selection)
   const selectedEffort = selection.reasoningEffort || selectedFound?.model.reasoning?.defaultEffort || ''
+  const promptPresets = config.promptPresets ?? {}
+  const presetIds = Object.keys(promptPresets)
+  const promptOverride = sessionId ? (config.promptPresetBySession?.[sessionId] ?? '') : ''
+  const activePreset = promptPresetForSession(config, sessionId)
+  const defaultPresetId = config.defaultPromptPreset && promptPresets[config.defaultPromptPreset] ? config.defaultPromptPreset : ''
+  const defaultPresetName = defaultPresetId ? (promptPresets[defaultPresetId]!.name || defaultPresetId) : t('menu.promptBuiltin')
 
   const choose = (next: AdvisorSelection): void => { void saveSelection(next) }
 
@@ -329,6 +349,43 @@ export function AdvisorMenuPane(props: AdvisorMenuPaneProps) {
             })}
           </React.Fragment>
         ))}
+
+        <div className="dsh-ma-prompt-picker" data-testid="advisor-prompt-preset-picker">
+          <div className="dsh-ma-prompt-picker-head">
+            <span className="dsh-ma-prompt-picker-title">{t('menu.promptPresets')}{activePreset ? ` · ${activePreset.name}` : ''}</span>
+            <span className="dsh-ma-prompt-picker-sub">{t('menu.promptPresetsHint')}</span>
+          </div>
+          {presetIds.length === 0 ? (
+            <div className="dsh-ma-prompt-picker-empty">{t('menu.promptEmpty')}</div>
+          ) : (
+            <>
+              <button
+                type="button" role="menuitemradio" aria-checked={!promptOverride}
+                className={`dsh-ma-option${!promptOverride ? ' is-selected' : ''}`}
+                data-testid="advisor-prompt-preset-inherit" disabled={disabled || !sessionId}
+                onClick={() => { if (promptOverride) void savePromptPreset('') }}
+              >
+                <span className="dsh-ma-check">{!promptOverride && <CheckIcon size={14} />}</span>
+                <span className="dsh-ma-option-name">{t('menu.promptInherit', { name: defaultPresetName })}</span>
+              </button>
+              {presetIds.map(id => {
+                const checked = promptOverride === id
+                return (
+                  <button
+                    key={id} type="button" role="menuitemradio" aria-checked={checked}
+                    className={`dsh-ma-option${checked ? ' is-selected' : ''}`}
+                    data-testid={`advisor-prompt-preset-${id}`} disabled={disabled || !sessionId}
+                    onClick={() => { if (!checked) void savePromptPreset(id) }}
+                  >
+                    <span className="dsh-ma-check">{checked && <CheckIcon size={14} />}</span>
+                    <span className="dsh-ma-option-name">{promptPresets[id]!.name || id}</span>
+                    {id === defaultPresetId && <span className="dsh-ma-option-sub">★</span>}
+                  </button>
+                )
+              })}
+            </>
+          )}
+        </div>
       </div>
 
       <div className="dsh-ma-pane-foot">

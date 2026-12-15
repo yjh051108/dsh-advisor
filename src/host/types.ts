@@ -17,6 +17,24 @@ export interface AdvisorConfig {
   reviewEverySteps: number
   defaultAdvisor: AdvisorSelection
   sessions: Record<string, AdvisorSelection>
+  promptPresets: Record<string, AdvisorPromptPreset>
+  defaultPromptPreset: string
+  promptPresetBySession: Record<string, string>
+}
+
+/** Editable wording for one named prompt preset. Missing fields fall back to built-ins. */
+export interface AdvisorPromptPreset {
+  name: string
+  toolSystemPrompt?: string
+  proactiveSystemPrompt?: string
+  finalSystemPrompt?: string
+  toolGuidance?: string
+  toolDescription?: string
+  reviewPreamble?: string
+  finalReviewPreamble?: string
+  noConcernsText?: string
+  proactiveNote?: string
+  finalNote?: string
 }
 
 export type AdvisorOutcome =

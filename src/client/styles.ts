@@ -141,4 +141,33 @@ export const ADVISOR_CSS = `
   .dsh-ma-select-wrap { flex: 1; }
   .dsh-ma-input { width: 84px; }
 }
+
+/* Prompt preset studio */
+.dsh-ma-prompt-studio { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; border-top: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.18)); padding-top: 8px; }
+.dsh-ma-prompt-editor { margin: 4px 12px 10px; padding: 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.2)); border-radius: 12px; background: color-mix(in srgb, var(--dsw-alias-label-primary, #1f2328) 2.5%, transparent); }
+.dsh-ma-prompt-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dsh-ma-prompt-name { width: 240px !important; flex: 0 1 240px; }
+.dsh-ma-prompt-note { margin: 8px 2px 6px !important; }
+.dsh-ma-prompt-group { margin-top: 8px; border: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.18)); border-radius: 10px; overflow: hidden; background: var(--dsw-alias-bg-l1, transparent); }
+.dsh-ma-prompt-group > summary { cursor: pointer; padding: 8px 12px; font-size: 12.5px; font-weight: 600; color: var(--dsw-alias-label-secondary, #656b76); user-select: none; }
+.dsh-ma-prompt-group[open] > summary { border-bottom: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.14)); }
+.dsh-ma-prompt-field { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px 4px; }
+.dsh-ma-prompt-field-label { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-secondary, #656b76); }
+.dsh-ma-prompt-changed { padding: 0 6px; line-height: 17px; border-radius: 999px; font-size: 10px; font-weight: 600; color: var(--dsw-alias-state-business-primary, #3b6cff); background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b6cff) 11%, transparent); }
+.dsh-ma-textarea { width: 100%; resize: vertical; min-height: 84px; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.3)); background: var(--dsw-alias-bg-l2, rgba(127,127,127,.04)); color: var(--dsw-alias-label-primary, #1f2328); font-family: "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace; font-size: 12px; line-height: 1.55; outline: none; tab-size: 2; }
+.dsh-ma-textarea:focus { border-color: var(--dsw-alias-state-business-primary, #3b6cff); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b6cff) 14%, transparent); }
+.dsh-ma-textarea:disabled { opacity: .6; cursor: default; }
+.dsh-ma-prompt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px 2px 2px; }
+.dsh-ma-btn { appearance: none; height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--dsw-alias-border-l1, rgba(127,127,127,.3)); background: var(--dsw-alias-bg-l1, transparent); color: var(--dsw-alias-label-primary, #1f2328); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.dsh-ma-btn:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.1)); }
+.dsh-ma-btn.is-primary { border-color: transparent; background: var(--dsw-alias-state-business-primary, #3b6cff); color: #fff; }
+.dsh-ma-btn.is-primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--dsw-alias-state-business-primary, #3b6cff); }
+.dsh-ma-btn.is-danger { color: var(--dsw-alias-state-error-primary, #cf3c3c); }
+.dsh-ma-btn:disabled { opacity: .5; cursor: default; }
+.dsh-ma-prompt-notice { margin-left: 4px; font-size: 12px; color: var(--dsw-alias-state-success-primary, #248a5a); }
+.dsh-ma-prompt-picker { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--dsw-alias-border-l2, rgba(127,127,127,.2)); }
+.dsh-ma-prompt-picker-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 2px 6px 5px; }
+.dsh-ma-prompt-picker-title { font-size: 11px; font-weight: 600; letter-spacing: .03em; color: var(--dsw-alias-label-secondary, #656b76); }
+.dsh-ma-prompt-picker-sub { font-size: 10.5px; color: var(--dsw-alias-label-tertiary, #858b94); }
+.dsh-ma-prompt-picker-empty { padding: 3px 6px 6px; font-size: 11px; line-height: 16px; color: var(--dsw-alias-label-tertiary, #858b94); }
 `

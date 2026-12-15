@@ -20,14 +20,20 @@ import {
 } from './advisor.ts'
 import { AdvisorActivityHub, ADVISOR_ACTIVITY_PATH } from './activity.ts'
 import { goalCompletedInStretch } from './goal.ts'
+import { readTimelineContext, buildTimelineContext } from './timeline-context.ts'
 import { estimateTextTokens, resolveAdvisorInputLimit, TRANSCRIPT_IMAGE_TOKEN_ESTIMATE } from './budget.ts'
 import {
   activeBinding,
   Config,
   DEFAULT_REVIEW_EVERY_STEPS,
   MAX_REVIEW_EVERY_STEPS,
+  MAX_PROMPT_PRESETS,
+  MAX_PROMPT_FIELD_CHARS,
+  PROMPT_PRESET_FIELDS,
   readLiveConfig,
   selectionForSession,
+  promptPresetForSession,
+  normalizePromptPreset,
 } from './config.ts'
 import {
   ADVISOR_SYSTEM_PROMPT_GUIDANCE,
@@ -39,6 +45,7 @@ import {
   NO_CONCERNS_MODEL_TEXT,
   toolSystemPrompt,
   reviewSystemPrompt,
+  effectivePrompts,
 } from './prompts.ts'
 import {
   isReminderOnlyUser,
@@ -53,12 +60,14 @@ import type {
 } from './types.ts'
 
 export { Config, ADVISOR_ACTIVITY_PATH }
+export { readTimelineContext, buildTimelineContext } from './timeline-context.ts'
 export { runConsultation, fitAdvice, isNoConcerns, summaryForAdvice, wrapReviewMessage, adviceText }
 export { AdvisorActivityHub }
-export { readLiveConfig, activeBinding, DEFAULT_REVIEW_EVERY_STEPS, MAX_REVIEW_EVERY_STEPS }
+export { readLiveConfig, activeBinding, promptPresetForSession, normalizePromptPreset, DEFAULT_REVIEW_EVERY_STEPS, MAX_REVIEW_EVERY_STEPS, MAX_PROMPT_PRESETS, MAX_PROMPT_FIELD_CHARS, PROMPT_PRESET_FIELDS }
 export { serializeTranscript }
 export { goalCompletedInStretch, isAcceptedGoalCompletionResult } from './goal.ts'
 export { toolSystemPrompt, reviewSystemPrompt, ADVISOR_SYSTEM_PROMPT_GUIDANCE, ADVISOR_TOOL_DESCRIPTION, NO_CONCERNS }
+export { effectivePrompts, builtinPromptValues } from './prompts.ts'
 export { ADVISOR_CALL_TIMEOUT_MS, ADVISOR_LIMIT_HINT_MS, MAX_ADVICE_CHARS, ADVICE_CUT_NOTE }
 export {
   estimateTextTokens,
@@ -173,6 +182,8 @@ function createToolDefinition(deps: AdvisorDependencies, getCtx: () => any, read
           messages,
           canAskUser: canAskUser(ctx, agent),
           signal: exec?.signal ?? new AbortController().signal,
+          promptPreset: promptPresetForSession(cfg, agent.session.id),
+          timelineContext: readTimelineContext(ctx, agent.session),
         })
       } catch (error) {
         // runConsultation is total by contract; keep the tool from ever throwing into the agent loop.
@@ -208,12 +219,24 @@ export function apply(ctx: any, configInput?: unknown): void {
     get(name: string, scope?: object) {
       if (name !== ADVISOR_TOOL_NAME) return undefined
       if (scope !== undefined && !visible.has(scope)) return undefined
-      return toolDefinition
+      return describeFor(scope)
     },
     getAll(scope?: object) {
       if (scope !== undefined && !visible.has(scope)) return []
-      return [toolDefinition]
+      return [describeFor(scope)]
     },
+  }
+
+  /** Custom "tool description" prompt is resolved per session at registration lookup time. */
+  const describeFor = (scope?: any): any => {
+    try {
+      const sessionId = scope?.session?.id
+      if (typeof sessionId === 'string') {
+        const description = effectivePrompts(promptPresetForSession(readConfig(), sessionId), false).toolDescription
+        if (description !== toolDefinition.description) return { ...toolDefinition, description }
+      }
+    } catch { /* fall back to built-in description */ }
+    return toolDefinition
   }
 
   const offerTools = (agent: HostAgent): void => {
@@ -330,6 +353,7 @@ export function apply(ctx: any, configInput?: unknown): void {
     steps: number,
     signal: AbortSignal,
   ): Promise<AdvisorResult> => {
+    const promptPreset = promptPresetForSession(readConfig(), agent.session.id)
     const activity = hub.createActivity({
       sessionId: agent.session.id,
       kind,
@@ -351,6 +375,8 @@ export function apply(ctx: any, configInput?: unknown): void {
         canAskUser: canAskUser(ctx, agent),
         signal,
         steps,
+        promptPreset,
+        timelineContext: readTimelineContext(ctx, agent.session),
       })
     } catch (error) {
       // runConsultation never throws by contract; this guard keeps the UI row from sticking after an unexpected runtime failure.
@@ -382,7 +408,12 @@ export function apply(ctx: any, configInput?: unknown): void {
       const binding = activeBinding(cfg, agent.session.id, states.get(agent.session.id)?.mainSelection)
       const raw = selectionForSession(cfg, agent.session.id)
       const pendingFollowMain = cfg.enabled && cfg.mode === 'tool' && raw.enabled === true && raw.followMain === true
-      return (binding?.mode === 'tool' || pendingFollowMain) ? ADVISOR_SYSTEM_PROMPT_GUIDANCE : ''
+      const guidance = effectivePrompts(promptPresetForSession(cfg, agent.session.id), false).toolGuidance
+      if (!(binding?.mode === 'tool' || pendingFollowMain)) return ''
+      const timelineHint = readTimelineContext(ctx, agent.session)
+        ? '\n\nDSH Timeline is active for this session. Keep its task tree current as you work; the advisor receives a read-only snapshot and will flag tasks marked done without evidence, and stalled, blocked or P0 tasks.'
+        : ''
+      return `${guidance}${timelineHint}`
     },
   }), 'dsh-advisor: tool usage guidance')
 
@@ -472,11 +503,12 @@ export function apply(ctx: any, configInput?: unknown): void {
       || latest.selection.provider !== binding.selection.provider || latest.selection.model !== binding.selection.model) return decision
     let text: string
     let summary: string
+    const promptPreset = promptPresetForSession(readConfig(), sessionId)
     if (result.outcome === 'advice' || result.outcome === 'truncated') {
-      text = wrapReviewMessage(adviceText(result.text, false))
+      text = wrapReviewMessage(adviceText(result.text, false, MAX_ADVICE_CHARS, promptPreset))
       summary = `顾问审阅：${summaryForAdvice(result.text)}`
     } else if (result.outcome === 'no_concerns') {
-      text = wrapReviewMessage(NO_CONCERNS_MODEL_TEXT)
+      text = wrapReviewMessage(effectivePrompts(promptPreset, false).noConcernsText)
       summary = '顾问审阅：没有发现问题'
     } else {
       text = wrapReviewMessage(result.modelText)
@@ -520,8 +552,9 @@ export function apply(ctx: any, configInput?: unknown): void {
       // The reviewed final reply is currentStep. The next step is the follow-up to this review,
       // so pre-step advances lastReviewedStep to that next step once and skips re-reviewing it.
       state.awaitingFinalResponse = true
+      const promptPreset = promptPresetForSession(readConfig(), agent.session.id)
       const message = createAdvisorContextMessage(
-        wrapReviewMessage(adviceText(result.text, true)),
+        wrapReviewMessage(adviceText(result.text, true, MAX_ADVICE_CHARS, promptPreset)),
         `顾问审阅：${summaryForAdvice(result.text)}`,
       )
       if (!(await reviewMessageFits(agent, state, message, payload.signal)) || payload.signal?.aborted) return

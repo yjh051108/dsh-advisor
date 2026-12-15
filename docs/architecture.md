@@ -55,6 +55,6 @@ When the global switch is on, a legacy default that was never configured is trea
 
 ## Testing
 
-`npm test` runs 42 deterministic tests covering config normalization, default/follow-main resolution, tool/proactive/final gating, timeouts/cancellation/retries, stale-advice guards, transcript escaping/budgeting, tokenizer parity and fuzzing. UI E2E scripts require an isolated DSH test profile and deterministic mock provider; they are not part of `npm test`.
+`npm test` runs 46 deterministic tests covering config normalization, default/follow-main resolution, prompt-preset normalization/fallback/resolution, Timeline snapshot escaping and injection guards, tool/proactive/final gating, timeouts/cancellation/retries, stale-advice guards, transcript escaping/budgeting, tokenizer parity and fuzzing. UI E2E scripts require an isolated DSH test profile and deterministic mock provider; they are not part of `npm test`.
 
 See also: [default-advisor.md](default-advisor.md) (Chinese) · [translations.md](translations.md).

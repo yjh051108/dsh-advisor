@@ -173,3 +173,78 @@ export const ADVISOR_UI_TEXT = {
     running: 'Advisor reviewing',
   },
 } as const
+
+/** Fully resolved editable prompt fields for one consultation. */
+export interface AdvisorPromptValues {
+  toolSystemPrompt: string
+  proactiveSystemPrompt: string
+  finalSystemPrompt: string
+  toolGuidance: string
+  toolDescription: string
+  reviewPreamble: string
+  finalReviewPreamble: string
+  noConcernsText: string
+  proactiveNote: string
+  finalNote: string
+}
+
+export interface AdvisorPromptPresetLike {
+  name?: string
+  toolSystemPrompt?: string
+  proactiveSystemPrompt?: string
+  finalSystemPrompt?: string
+  toolGuidance?: string
+  toolDescription?: string
+  reviewPreamble?: string
+  finalReviewPreamble?: string
+  noConcernsText?: string
+  proactiveNote?: string
+  finalNote?: string
+}
+
+/** Built-in wording for every editable slot. Text-only variants are shown in the settings editor. */
+export function builtinPromptValues(seesImages = false): AdvisorPromptValues {
+  const review = reviewSystemPrompt(seesImages)
+  return {
+    toolSystemPrompt: toolSystemPrompt(seesImages),
+    proactiveSystemPrompt: review,
+    finalSystemPrompt: review,
+    toolGuidance: ADVISOR_SYSTEM_PROMPT_GUIDANCE,
+    toolDescription: ADVISOR_TOOL_DESCRIPTION,
+    reviewPreamble: REVIEW_PREAMBLE,
+    finalReviewPreamble: FINAL_REVIEW_PREAMBLE,
+    noConcernsText: NO_CONCERNS_MODEL_TEXT,
+    proactiveNote: REVIEW_NOTES.proactive,
+    finalNote: REVIEW_NOTES.final,
+  }
+}
+
+export const DEFAULT_PROMPT_VALUES: AdvisorPromptValues = builtinPromptValues(false)
+
+/**
+ * Resolve a preset over built-ins. A present string field replaces the built-in
+ * (an empty string is a deliberate blank). Custom reviewer system prompts get
+ * the built-in image review addendum appended when the chosen model sees images.
+ */
+export function effectivePrompts(preset: AdvisorPromptPresetLike | undefined, seesImages = false): AdvisorPromptValues {
+  const defaults = builtinPromptValues(seesImages)
+  if (!preset) return defaults
+  const pick = (value: string | undefined, fallback: string): string => typeof value === 'string' ? value : fallback
+  const addImageRules = (custom: string | undefined, fallback: string, rules: string): string => {
+    if (typeof custom !== 'string') return fallback
+    if (!seesImages || custom.includes(RULES.imagesOverDescription)) return custom
+    return `${custom}\n\n${rules}`
+  }
+  return {
+    toolSystemPrompt: addImageRules(preset.toolSystemPrompt, defaults.toolSystemPrompt, TOOL_IMAGE_RULES),
+    proactiveSystemPrompt: addImageRules(preset.proactiveSystemPrompt, defaults.proactiveSystemPrompt, `${RULES.imageCheck}\n${IMAGE_RULES}`),
+    finalSystemPrompt: addImageRules(preset.finalSystemPrompt, defaults.finalSystemPrompt, `${RULES.imageCheck}\n${IMAGE_RULES}`),
+    toolGuidance: pick(preset.toolGuidance, defaults.toolGuidance),
+    toolDescription: pick(preset.toolDescription, defaults.toolDescription),
+    reviewPreamble: pick(preset.reviewPreamble, defaults.reviewPreamble),
+    finalReviewPreamble: pick(preset.finalReviewPreamble, defaults.finalReviewPreamble),
+    noConcernsText: pick(preset.noConcernsText, defaults.noConcernsText),
+    proactiveNote: pick(preset.proactiveNote, defaults.proactiveNote),
+    finalNote: pick(preset.finalNote, defaults.finalNote),
+  }
+}
