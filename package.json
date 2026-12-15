@@ -1,0 +1,92 @@
+{
+  "name": "dsh-advisor",
+  "version": "1.0.0",
+  "description": "An independent advisor plugin for DeepSeek Harness: a second model for on-demand, periodic and pre-delivery reviews, with default or follow-main advisor selection and native settings/model-menu UI.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/yjh051108/dsh-advisor#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yjh051108/dsh-advisor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/yjh051108/dsh-advisor/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "advisor",
+    "agent",
+    "code-review",
+    "ai-agent"
+  ],
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src",
+    "vendor",
+    "THIRD-PARTY-NOTICES.md",
+    "NOTICE",
+    "LICENSE",
+    "promo/README.md",
+    "promo/poster.png",
+    "promo/cover.png",
+    "promo/cover.jpg",
+    "promo/cover@2x.png",
+    "promo/cover-4x3.png",
+    "promo/cover-4x3.jpg",
+    "promo/cover-4x3@2x.png",
+    "promo/storyboard.png",
+    "promo/demo/index.html",
+    "cordis.patch.yml",
+    "README.md",
+    "README.zh-CN.md",
+    "docs",
+    "scripts"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-tool"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node scripts/typecheck.mjs",
+    "test": "node --test tests/advisor.test.mjs",
+    "stress": "node --expose-gc scripts/stress-transcript.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsdown": "^0.22.14",
+    "typescript": "^5.9.3"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0-rc <5"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

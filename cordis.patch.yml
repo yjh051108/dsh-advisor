@@ -1,0 +1,6 @@
+# Bundle patch for the DSH Advisor plugin. The profile entry id is also the
+# settings namespace used by configForms.
+- insert:
+    - id: dsh-advisor
+      name: 'dsh-advisor'
+      config: {}

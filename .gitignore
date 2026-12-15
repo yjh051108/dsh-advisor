@@ -1,0 +1,9 @@
+node_modules/
+_research/
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+.tmp/
+*.tgz
+

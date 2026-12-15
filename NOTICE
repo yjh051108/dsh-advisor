@@ -1,0 +1,14 @@
+dsh-advisor
+Copyright 2026 dsh-advisor contributors
+
+This product is an independent open-source plugin for DeepSeek Harness (DSH).
+Its advisor workflow is inspired by the advisor mode functionality of MiniMax Code.
+It is not affiliated with, sponsored by, or endorsed by MiniMax.
+
+The project's own source code and documentation are licensed under the
+Apache License, Version 2.0 (see LICENSE).
+
+Third-party components bundled in this distribution:
+- gpt-tokenizer 3.4.0 (o200k_base), MIT License, Copyright 2023-2024 Bazyli Brzoska.
+  Vendored under vendor/gpt-tokenizer/ with its full LICENSE and listed in
+  THIRD-PARTY-NOTICES.md. The vendored component remains under the MIT License.

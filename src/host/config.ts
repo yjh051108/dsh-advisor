@@ -1,0 +1,152 @@
+/** Live plugin configuration, normalization and per-session advisor lookup. */
+import Schema from '@deepseek-ai/schemastery'
+import type { AdvisorConfig, AdvisorMode, AdvisorSelection } from './types.ts'
+
+export const ADVISOR_NS = 'dsh-advisor'
+export const DEFAULT_REVIEW_EVERY_STEPS = 10
+export const MAX_REVIEW_EVERY_STEPS = 1000
+
+export const EMPTY_SELECTION: AdvisorSelection = {
+  enabled: false,
+  provider: '',
+  model: '',
+  reasoningEffort: '',
+}
+
+const selectionSchema = Schema.object({
+  enabled: Schema.boolean().default(false),
+  followMain: Schema.boolean().default(false),
+  provider: Schema.string().default(''),
+  model: Schema.string().default(''),
+  reasoningEffort: Schema.string().default(''),
+}).default({
+  enabled: false,
+  followMain: false,
+  provider: '',
+  model: '',
+  reasoningEffort: '',
+})
+
+/**
+ * Volatile root: DSH's ConfigForms exposes it under the profile entry id and
+ * Settings applies every write live, without reloading the plugin.
+ */
+export const Config: any = Schema.object({
+  enabled: Schema.boolean().default(false).description('Enable Advisor mode for sessions that select a reviewer model.'),
+  mode: Schema.union(['tool', 'proactive']).default('tool').description('tool: the main model asks on demand. proactive: the runtime asks every N steps and before delivery.'),
+  reviewEverySteps: Schema.natural().min(1).max(MAX_REVIEW_EVERY_STEPS).default(DEFAULT_REVIEW_EVERY_STEPS).description('Assistant steps between proactive reviews.'),
+  defaultAdvisor: selectionSchema.description('Reviewer model copied into new conversations that have no session selection.'),
+  sessions: Schema.dict(selectionSchema).default({}).description('Per-session advisor selection (model, reasoning effort, enabled).'),
+}).volatile()
+
+/** Accept both the live Loader reference and a detached object (tests / older Hosts). */
+export function readLiveConfig(input: unknown): AdvisorConfig {
+  const root = input as { get?: () => unknown } | undefined
+  const raw = root && typeof root.get === 'function' ? root.get() : input
+  return normalizeConfig(raw)
+}
+
+export function isAdvisorMode(value: unknown): value is AdvisorMode {
+  return value === 'tool' || value === 'proactive'
+}
+
+export function validReviewEverySteps(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= MAX_REVIEW_EVERY_STEPS
+}
+
+export function normalizeSelection(raw: unknown): AdvisorSelection {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { ...EMPTY_SELECTION }
+  const value = raw as Record<string, unknown>
+  const followMain = value.followMain === true
+  return {
+    enabled: value.enabled === true,
+    ...(followMain ? { followMain: true } : {}),
+    provider: followMain ? '' : typeof value.provider === 'string' ? value.provider.trim() : '',
+    model: followMain ? '' : typeof value.model === 'string' ? value.model.trim() : '',
+    reasoningEffort: followMain ? '' : typeof value.reasoningEffort === 'string' ? value.reasoningEffort.trim() : '',
+  }
+}
+
+export function normalizeConfig(raw: unknown): AdvisorConfig {
+  const value = raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {}
+  const rawSessions = value.sessions
+  const sessions: Record<string, AdvisorSelection> = {}
+  if (rawSessions !== null && typeof rawSessions === 'object' && !Array.isArray(rawSessions)) {
+    for (const [id, selection] of Object.entries(rawSessions as Record<string, unknown>)) {
+      if (!id || id === '__proto__' || id === 'prototype' || id === 'constructor') continue
+      sessions[id] = normalizeSelection(selection)
+    }
+  }
+  const enabled = value.enabled === true
+  let defaultAdvisor = normalizeSelection(value.defaultAdvisor)
+  // Turning the feature on enables it for every NEW session. An unspecified
+  // default follows the session's main model; an explicit legacy default is kept.
+  if (enabled) {
+    defaultAdvisor = { ...defaultAdvisor, enabled: true }
+    if (!defaultAdvisor.provider && !defaultAdvisor.model) defaultAdvisor = { ...defaultAdvisor, followMain: true }
+  }
+  return {
+    enabled,
+    mode: isAdvisorMode(value.mode) ? value.mode : 'tool',
+    reviewEverySteps: validReviewEverySteps(value.reviewEverySteps) ? value.reviewEverySteps : DEFAULT_REVIEW_EVERY_STEPS,
+    defaultAdvisor,
+    sessions,
+  }
+}
+
+/** A selection is usable only when enabled and naming a provider and model. */
+export function selectionUsable(selection: AdvisorSelection | undefined): selection is AdvisorSelection {
+  return Boolean(selection && selection.enabled && selection.provider.trim() && selection.model.trim())
+}
+
+/**
+ * The Session's stored advisor, else the new-conversation default. Selection
+ * lookup ignores the global switch, mirroring the reference: turning the feature off
+ * hides it but does not erase the stored reviewer.
+ */
+export function selectionForSession(config: AdvisorConfig, sessionId?: string): AdvisorSelection {
+  if (sessionId && Object.prototype.hasOwnProperty.call(config.sessions, sessionId)) {
+    return config.sessions[sessionId] ?? { ...EMPTY_SELECTION }
+  }
+  return config.defaultAdvisor
+}
+
+export interface MainSelection {
+  provider: string
+  model: string
+  reasoningEffort?: string
+}
+
+/** Resolve a stored selection into a concrete provider/model. A follow-main selection borrows the live main model. */
+export function resolveSelection(selection: AdvisorSelection | undefined, mainSelection?: MainSelection | null): AdvisorSelection | undefined {
+  if (!selection || selection.enabled !== true) return undefined
+  if (selection.followMain === true) {
+    const provider = typeof mainSelection?.provider === 'string' ? mainSelection.provider.trim() : ''
+    const model = typeof mainSelection?.model === 'string' ? mainSelection.model.trim() : ''
+    if (!provider || !model) return undefined
+    return { enabled: true, followMain: true, provider, model, reasoningEffort: selection.reasoningEffort || mainSelection?.reasoningEffort || '' }
+  }
+  if (!selection.provider.trim() || !selection.model.trim()) return undefined
+  return selection
+}
+
+/** Effective binding for a Turn: global switch, mode and the session's model. */
+export function activeBinding(config: AdvisorConfig, sessionId?: string, mainSelection?: MainSelection | null): {
+  mode: AdvisorMode
+  reviewEverySteps: number
+  selection: AdvisorSelection
+} | undefined {
+  if (!config.enabled) return undefined
+  const selection = selectionForSession(config, sessionId)
+  const resolved = resolveSelection(selection, mainSelection)
+  if (!resolved) return undefined
+  return {
+    mode: config.mode,
+    reviewEverySteps: config.reviewEverySteps,
+    selection: resolved,
+  }
+}
+
+export function selectionKey(selection: AdvisorSelection): string {
+  return `${selection.provider}/${selection.model}`
+}
