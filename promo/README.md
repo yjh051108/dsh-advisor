@@ -53,4 +53,4 @@
 - **Not a screen recording.** Product windows are a native-JS demo state machine built on the plugin’s real client CSS and zh locale strings inside a warm demo shell. It does not run the plugin’s React client bundle. The shell is made for the demo, not an actual DSH process capture.
 - **Deterministic demo models / preset scenarios.** Logs, CSV, diffs, coffee artwork and advice are synthetic. Model names in the promo are demo labels. This is communication, not a benchmark.
 - **Score:** original, synthesized with NumPy (120 BPM, 30 bars, 60.0 s, 48 kHz stereo). Peak/RMS measured; not human-auditioned.
-- **License:** promo assets and demo are part of this project under Apache-2.0. MiniMax Code is named only as the source of functional inspiration; this is an independent project, not affiliated with or endorsed by MiniMax or DeepSeek.
+- **License:** promo assets and demo are part of this project under Apache-2.0. The workflow design borrows from MiniMax Code's Expert Mode (Advisor) design; this is an independent project, not affiliated with, sponsored or endorsed by MiniMax or DeepSeek.

@@ -14,6 +14,8 @@
 
 > 這是繁體中文快速上手版；完整、持續維護的說明目前是 [English](README.md) 與 [简体中文](README.zh-CN.md)。我們會逐步補齊各語言版本，歡迎一起翻譯（見 [docs/translations.md](docs/translations.md)）。
 
+**設計借鑑：本專案借鑑自 MiniMax Code 的專家模式（Expert Mode / Advisor）設計**——一個模型工作，另一個模型看同一份上下文、挑出漏掉的問題並給建議。所有程式碼與文件均為獨立編寫；本專案為獨立開源專案，與 MiniMax、DeepSeek 無隸屬、贊助或官方認可關係。
+
 ## 這是什麼
 
 ADVISOR 是給 DeepSeek Harness（DSH）的獨立開源顧問插件：讓第二個模型坐在旁邊，看見主模型漏掉的證據、走偏的方向和差一點的成品，把更正確的下一步交還給主模型。顧問只給建議，不會自己改檔案。
@@ -53,7 +55,7 @@ node scripts/install-profile.mjs desktop
 
 啟用後，會話轉錄（system prompt、訊息、工具呼叫與結果、視覺顧問保留的圖片）只會透過 DSH 的 `ctx.llm` 傳送給你選擇的顧問 provider/model；不新增遙測、端點或金鑰儲存。預設關閉，每次審閱消耗你的 provider 配額。
 
-真實模型的品質、延遲、計費與視覺理解依 provider 而異；單元／介面測試用確定性 mock。DSH 目錄沒有「比主模型更強」的排名。本專案是獨立的開源實作，與 MiniMax、DeepSeek 無隸屬或官方認可關係。
+真實模型的品質、延遲、計費與視覺理解依 provider 而異；單元／介面測試用確定性 mock。DSH 目錄沒有「比主模型更強」的排名。本專案的設計借鑑自 MiniMax Code 的專家模式（Expert Mode / Advisor）；MiniMax 與 DeepSeek 均未贊助、認可或營運本專案。
 
 ## 建置與測試
 

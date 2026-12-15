@@ -10,6 +10,8 @@
 
 面向 DeepSeek Harness（DSH）的独立开源顾问插件：让第二个模型坐在旁边，看见主模型漏掉的证据、走偏的方向和差一点的成品，把更正确的下一步递回去。
 
+**设计归属：本项目的产品设计借鉴自 MiniMax Code 的专家模式（Expert Mode / Advisor）**——一个模型干活，另一个模型看同一份上下文、专门挑漏并给建议。本仓库的代码、文档与实现均为独立编写；这是独立社区项目，与 MiniMax、DeepSeek 无隶属、赞助或官方认可关系。
+
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
 ![Tests](https://img.shields.io/badge/tests-42%20passing-68764A?style=flat-square)
@@ -131,4 +133,4 @@ npm test            # 42 项单元/生命周期测试
 
 Apache License 2.0，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。内置的 `gpt-tokenizer@3.4.0` 仍为 MIT 许可，见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
-ADVISOR 是独立项目：灵感来自顾问模式的产品理念，**与 MiniMax、DeepSeek 均无隶属、赞助或官方认可关系**。文中提及 MiniMax Code、DeepSeek Harness 仅用于说明灵感来源与兼容对象；仓库不含 MiniMax 源码或二进制。宣传片里的界面是代码渲染演示，不是任何产品的官方界面。
+ADVISOR 是独立的开源项目。**产品设计借鉴自 MiniMax Code 的专家模式（Expert Mode / Advisor）：让第二个模型看到同一份上下文，审视主模型的工作并给出建议，只动口不动手。** 文中提及 MiniMax Code 与 DeepSeek Harness 仅用于说明这一设计借鉴与兼容对象；MiniMax 与 DeepSeek 均未赞助、认可或运营本项目。宣传片里的界面是代码渲染演示，不是任何产品的官方界面。

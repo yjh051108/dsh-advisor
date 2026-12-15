@@ -8,6 +8,8 @@
 
 An independent, open-source advisor plugin for [DeepSeek Harness](https://github.com/deepseek-ai) (DSH): a second model watches the working agent, catches what it missed, and hands it back a sharper next move.
 
+**Design attribution:** ADVISOR borrows its workflow from **MiniMax Code's Expert Mode (Advisor) design** — one model does the work, a second model reviews it with the same context. All code and documentation here are independently written. This is an independent community project, not affiliated with, sponsored or endorsed by MiniMax or DeepSeek.
+
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
 [![Tests](https://img.shields.io/badge/tests-42%20passing-68764A?style=flat-square)](#build-and-test)
@@ -129,4 +131,4 @@ Issues and PRs welcome: bug reports with DSH version + logs (redact tokens and p
 
 Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Vendored `gpt-tokenizer@3.4.0` remains MIT; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
-ADVISOR is an independent project. It is inspired by the advisor-mode product idea; it is **not affiliated with, sponsored or endorsed by MiniMax or DeepSeek**. MiniMax Code and DeepSeek Harness names are used only to describe inspiration and compatibility. This repository contains no MiniMax source code or binaries. The promo UI is a code-rendered demonstration, not an official interface of any product.
+ADVISOR is an independent open-source project. **Its design borrows from MiniMax Code's Expert Mode (Advisor): a second model reviews the main model's work in the same context and gives advice without editing files.** MiniMax Code and DeepSeek Harness names are used only to state that design reference and compatibility. MiniMax and DeepSeek do not sponsor, endorse or operate this project. The promo UI is a code-rendered demonstration, not an official interface of any product.
