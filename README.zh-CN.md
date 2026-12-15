@@ -40,7 +40,7 @@ ADVISOR 是坐在另一把椅子上的第二个模型。它看到同一份上下
 
 [![观看 ADVISOR 短片](promo/poster.png)](promo/dsh-advisor-promo-1080p30.mp4)
 
-**[▶ 观看 60 秒成片（1080p30 MP4）](promo/dsh-advisor-promo-1080p30.mp4)** · **[离线可点击演示](promo/demo/index.html)** · **[海报](promo/poster.png)** · **[分镜](promo/storyboard.png)** · **[制作说明](promo/README.md)**
+**[▶ 观看 60 秒成片（英文主版 1080p30 MP4）](promo/dsh-advisor-promo-1080p30.mp4)** · **[▶ 中文版成片（全中文大字 · 1080p30 MP4）](promo/dsh-advisor-promo-zh-1080p30.mp4)** · **[离线可点击演示](promo/demo/index.html)** · **[海报](promo/poster.png)** · **[分镜](promo/storyboard.png)** · **[制作说明](promo/README.md)**
 
 三场“被顾问救回来”的现场，不是算术题：
 

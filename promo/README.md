@@ -7,6 +7,7 @@
 | File | What it is |
 |---|---|
 | [`dsh-advisor-promo-1080p30.mp4`](dsh-advisor-promo-1080p30.mp4) | The film. 60.0 s · 1920×1080 · 30 fps · H.264 + AAC 48 kHz stereo · original 120 BPM score. Web/share encode. |
+| [`dsh-advisor-promo-zh-1080p30.mp4`](dsh-advisor-promo-zh-1080p30.mp4) | **中文版成片**：同一支 60 s / 1080p30 影片，主标题、章节卡、冲击字幕与结尾全部本地化为中文（`你只管写。/ 漏掉的，我来。`、`先停。/ 看第 2 行。`、`第 2 页，从没跑过。`、`差不多 ≠ 做完了。` 等）；代码、模型名与开源标识保持原文。 |
 | [`poster.png`](poster.png) | 1920×1080 Hero frame taken from the film at 2.6 s (`ONE MIND WRITES. / A SECOND ONE catches.` + brass medallion). |
 | [`cover.png`](cover.png) | 1920×1080 dark-and-brass key art designed separately from the film: ivory/brass headline, brass star rising behind the final product window, the floating `acme ≠ acme-prod` verdict, chapter strip `01 EVIDENCE. ✦ 02 DIRECTION. ✦ 03 TASTE.` |
 | [`cover.jpg`](cover.jpg) | Lighter JPEG of the 16:9 cover for upload limits. |

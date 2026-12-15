@@ -38,7 +38,7 @@ ADVISOR is a second model on a different seat. It sees the same context, pauses 
 
 [![Watch the ADVISOR film](promo/poster.png)](promo/dsh-advisor-promo-1080p30.mp4)
 
-**[▶ Watch the 60 s film (1080p30 MP4)](promo/dsh-advisor-promo-1080p30.mp4)** · **[Try the offline clickable demo](promo/demo/index.html)** · **[Poster](promo/poster.png)** · **[Storyboard](promo/storyboard.png)** · **[Production notes](promo/README.md)**
+**[▶ Watch the 60 s film (1080p30 MP4)](promo/dsh-advisor-promo-1080p30.mp4)** · **[中文版成片 · Chinese edition](promo/dsh-advisor-promo-zh-1080p30.mp4)** · **[Try the offline clickable demo](promo/demo/index.html)** · **[Poster](promo/poster.png)** · **[Storyboard](promo/storyboard.png)** · **[Production notes](promo/README.md)**
 
 Three saves, not a calculator:
 
