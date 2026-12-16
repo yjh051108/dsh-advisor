@@ -1,9 +1,18 @@
 {
-  "name": "dsh-advisor",
-  "version": "1.1.6",
+  "name": "@yjh051108/dsh-advisor",
+  "version": "1.2.0",
   "description": "An independent advisor plugin for DeepSeek Harness: on-demand, periodic and pre-delivery second-model reviews with editable prompt presets and DSH Timeline-aware context.",
   "type": "module",
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public",
+    "tag": "latest",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "engines": {
+    "node": ">=22.12.0",
+    "dsh": ">=0.3.0-rc.2"
+  },
   "homepage": "https://github.com/yjh051108/dsh-advisor#readme",
   "repository": {
     "type": "git",
@@ -47,6 +56,7 @@
     "cordis.patch.yml",
     "README.md",
     "README.zh-CN.md",
+    "CHANGELOG.md",
     "docs/architecture.md",
     "docs/default-advisor.md",
     "docs/prompt-presets.md",
@@ -89,8 +99,5 @@
     "@deepseek-ai/cordis": {
       "optional": true
     }
-  },
-  "engines": {
-    "node": ">=22.12.0"
   }
 }

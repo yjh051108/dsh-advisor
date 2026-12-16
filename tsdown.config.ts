@@ -1,6 +1,10 @@
 import type { UserConfig } from 'tsdown'
+import fs from 'node:fs'
 
-const PLUGIN_ID = 'dsh-advisor'
+// DSH's client module loader keys the factory by the npm package name. The
+// unscoped "dsh-advisor" name belongs to another npm project; this package is
+// published as @yjh051108/dsh-advisor, so keep the bundle id in sync with it.
+const PLUGIN_ID = JSON.parse(fs.readFileSync(new URL('./package.json', import.meta.url), 'utf8')).name as string
 const CLIENT_EXTERNALS = [
   'react',
   'react/jsx-runtime',

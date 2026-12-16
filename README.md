@@ -12,7 +12,7 @@ An independent, open-source advisor plugin for [DeepSeek Harness](https://github
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
-[![Tests](https://img.shields.io/badge/tests-53%20passing-68764A?style=flat-square)](#build-and-test)
+[![Tests](https://img.shields.io/badge/tests-62%20passing-68764A?style=flat-square)](#build-and-test)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -72,6 +72,16 @@ More key art: **[16:9 cover PNG](promo/cover.png) / [JPG](promo/cover.jpg)** · 
 
 **Requirements:** DeepSeek Harness `0.3.0-rc.2` (other versions unverified), Node.js ≥ 22.12 for the local installer, Windows / macOS / Linux. Prebuilt `lib/` is included; no runtime npm dependencies are needed.
 
+### npm distribution (prepared; registry publication pending)
+
+The scoped npm package **target** is **`@yjh051108/dsh-advisor`**. The unscoped npm name `dsh-advisor` belongs to a different project and is not this plugin. As of v1.2.0 the scoped package has **not yet been successfully published**: registry publication requires the owner to be logged in to npm with publish rights for that scope (or a repository `NPM_TOKEN`). A `404` from `npm view` only means the name is not publicly readable; it is not proof of publish permission.
+
+After the registry release is available, open **Plugins → Add plugin** in DSH and enter `@yjh051108/dsh-advisor` (or a pinned `@yjh051108/dsh-advisor@<version>`), then enable **Advisor** and restart if DSH asks. Once installed as a registry dependency under its own name, DSH marks it `update: 'registry'`: **Plugins → Refresh** checks the registry for newer versions, cards show **Update available**, and the bundle page offers **Update**. DSH's updater is check-and-confirm, not a silent background auto-install; a failed update keeps or restores the installed version.
+
+Publishing is automated by the tag-triggered `.github/workflows/publish-npm.yml` workflow once `NPM_TOKEN` is configured. Local `link:` installs below are for development and cannot be updated remotely; migrating an old local link preserves the `dsh-advisor` config id and settings.
+
+### Install from source (development)
+
 ```bash
 git clone https://github.com/yjh051108/dsh-advisor.git
 cd dsh-advisor
@@ -82,7 +92,7 @@ The installer backs up the profile `package.json`, links this folder into the pr
 
 **Uninstall / rollback:** `node scripts/install-profile.mjs --uninstall desktop`, or restore the timestamped backup and restart. Runtime settings live under `id: dsh-advisor` in the profile config; a leftover entry is inert.
 
-A release tarball (`dsh-advisor-1.1.6.tgz`) is attached to [Releases](https://github.com/yjh051108/dsh-advisor/releases) for packagers and manual installs.
+A release tarball (`dsh-advisor-1.1.6.tgz`) is attached to [Releases](https://github.com/yjh051108/dsh-advisor/releases) for packagers and manual installs; the scoped v1.2.0 registry release is pending npm authentication.
 
 ## Use it
 
@@ -116,7 +126,7 @@ When Advisor runs, the current session transcript — system prompt, messages, t
 ```bash
 npm run typecheck   # offline TypeScript check with minimal React shim
 npm run build       # rebuild lib/index.js + lib/client.js
-npm test            # 53 unit/lifecycle tests
+npm test            # 62 unit/lifecycle tests
 ```
 
 Tests cover config normalization and default/follow-main resolution, tool/proactive/final state machines, prompts and transcript escaping, timeouts/cancellation/retries, stale-advice guards, compaction/Goal boundaries, tokenizer parity and fuzzing. Build uses the workspace’s `tsdown`; the release tarball ships built output.

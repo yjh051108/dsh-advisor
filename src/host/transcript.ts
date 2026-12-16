@@ -154,15 +154,18 @@ function lineWriter(openingWithNewline: string, closingTag: string): LineWriter 
   }
 }
 
-function renderMessage(message: HostMessage, names: Map<string, string>, supportsImages: boolean): FragmentPart[] {
+function renderMessage(message: HostMessage, names: Map<string, string>, supportsImages: boolean, admitImage?: (block: HostContentBlock) => boolean): FragmentPart[] {
   const content = message.content ?? []
+  // Admission is called once per transmittable occurrence, in wire order, so
+  // duplicate references to the same attachment are counted separately.
+  const allowed = (block: HostContentBlock): boolean => isTransmittableImage(block, supportsImages) && (admitImage === undefined || admitImage(block))
   if (message.role === 'user') {
     const writer = lineWriter('<user>\n', '</user>')
     for (const block of content) {
       if (block.type === 'text') {
         writer.line(escapeWrapperTags(textOf(block)))
       } else if (block.type === 'image') {
-        if (isTransmittableImage(block, supportsImages)) writer.image(block)
+        if (allowed(block)) writer.image(block)
         else writer.line(IMAGE_OMITTED)
       } else if (block.type === 'file') {
         writer.line(FILE_PLACEHOLDER)
@@ -199,7 +202,7 @@ function renderMessage(message: HostMessage, names: Map<string, string>, support
       if (block.type === 'text') {
         writer.line(escapeWrapperTags(textOf(block)))
       } else if (block.type === 'image') {
-        if (isTransmittableImage(block, supportsImages)) writer.image(block)
+        if (allowed(block)) writer.image(block)
         else writer.line(IMAGE_OMITTED)
       }
     }
@@ -220,6 +223,13 @@ export interface TranscriptOptions {
    * omissions, which is also the safe default when metadata is unavailable.
    */
   supportsImages?: boolean
+  /**
+   * Keep at most this many of the newest inline image occurrences; older ones
+   * become `[image omitted]` text. Undefined keeps every image admitted by the
+   * token budget. Used when a route reports IMAGE_OFFLOAD_REQUIRED so the
+   * advisor can retry with a smaller image set without mutating the session.
+   */
+  maxInlineImages?: number
   /** Token budget for the serialized transcript. Omit to keep everything. */
   budgetTokens?: number
 }
@@ -385,28 +395,45 @@ export function serializeTranscript(options: TranscriptOptions): TranscriptResul
   const supportsImages = options.supportsImages === true
   const visible = options.messages.filter(message => message.role !== 'system' && message.role !== 'developer')
   const names = toolNames(options.messages)
+  let dropImages = 0
+  let imageCursor = 0
+  if (supportsImages && typeof options.maxInlineImages === 'number' && Number.isFinite(options.maxInlineImages)) {
+    let occurrences = 0
+    for (const message of visible) {
+      if (message.role !== 'user' && message.role !== 'tool') continue
+      for (const block of message.content ?? []) {
+        if (isTransmittableImage(block, true)) occurrences += 1
+      }
+    }
+    const keep = Math.max(0, Math.floor(options.maxInlineImages))
+    dropImages = Math.max(0, occurrences - keep)
+  }
   const opening = `${TRANSCRIPT_OPENING}\n\n<transcript>`
   const closing = writeClosing(options.systemPrompt, options.canAskUser, options.closingNote)
-  const render = (message: HostMessage): FragmentPart[] => renderMessage(message, names, supportsImages)
+  // Count image occurrences in wire order rather than deduplicating by object
+  // identity: the provider charges every repeated occurrence separately.
+  const render = (message: HostMessage): FragmentPart[] => renderMessage(message, names, supportsImages, () => imageCursor++ >= dropImages)
+  const renderAll = (): FragmentPart[][] => { imageCursor = 0; return visible.map(render) }
   const finish = (partsList: readonly (readonly FragmentPart[])[], omittedMessages: number): TranscriptResult => {
     const body = joinMessageFragments(partsList)
     const assembled = materialize([`${opening}\n`, ...body, `\n${closing}`], 0)
     return { text: assembled.text, content: assembled.content, omittedMessages }
   }
   const budget = options.budgetTokens
-  if (budget === undefined) return finish(visible.map(render), 0)
+  if (budget === undefined) return finish(renderAll(), 0)
 
   // Estimate each rendered message once, then discard its fragments. Only the
   // final kept messages are materialized into the provider-facing text, so a
   // giant session does not keep a second full rendered copy alive alongside
   // the original DSH messages (same two-pass shape as the reference's serializer).
   const costs: number[] = []
+  imageCursor = 0
   for (const message of visible) costs.push(tokenCost(render(message)) + 1)
   const fixedCost = contentTokens(materialize([`${opening}\n`, `\n${closing}`], 0).content)
   let fullCost = fixedCost
   for (const cost of costs) fullCost += cost
   if (fullCost <= budget) {
-    return finish(visible.map(render), 0)
+    return finish(renderAll(), 0)
   }
 
   // Token-budgeted deterministic slicing: no extra LLM summarization call.
@@ -416,10 +443,12 @@ export function serializeTranscript(options: TranscriptOptions): TranscriptResul
   const omitted = kept.headStart + kept.tailStart - kept.headEnd
   const markerAt = kept.tailStart > kept.headEnd ? kept.headEnd : 0
   const chunks: FragmentPart[][] = []
+  imageCursor = 0
   for (let index = 0; index < visible.length; index += 1) {
     if (index === markerAt && omitted > 0) chunks.push([OMISSION_MARKER])
+    const parts = render(visible[index]!)
     if (index < kept.headStart || (index >= kept.headEnd && index < kept.tailStart)) continue
-    chunks.push(render(visible[index]!))
+    chunks.push(parts)
   }
   return finish(chunks, omitted)
 }

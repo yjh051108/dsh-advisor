@@ -25,6 +25,7 @@ import {
   apply,
   Config,
   MAX_ADVICE_CHARS,
+  AUTO_REVIEW_MAX_RETRIES,
   ADVICE_CUT_NOTE,
   DEFAULT_REVIEW_EVERY_STEPS,
   MAX_REVIEW_EVERY_STEPS,
@@ -1077,7 +1078,15 @@ test('proactive cadence every N=3 steps is exact, survives user steering reset, 
   ctx3.agents.list().push(agent3)
   ctx3.emit('agent/created', { agent: agent3, source: 'fresh' })
   const failed = []
-  for (let step = 1; step <= 7; step += 1) {
+  for (let step = 1; step <= 4; step += 1) {
+    const decision = await ctx3.emitReturn('agent/pre-step', { agent: agent3, turn: 1, step, messages: [], signal }, next)
+    failed.push(decision)
+  }
+  assert.equal(reviewCalls, 1)
+  // New: a failed provider pauses automatic reviews; clearing the pause (as a
+  // settings/key correction does) keeps the original next-interval cadence.
+  ctx3.emit('settings/document-updated', 'dsh-advisor', 1)
+  for (let step = 5; step <= 7; step += 1) {
     const decision = await ctx3.emitReturn('agent/pre-step', { agent: agent3, turn: 1, step, messages: [], signal }, next)
     failed.push(decision)
   }
@@ -1477,7 +1486,9 @@ test('client bundle uses the DSH module-loader wrapper and registers all declare
   const window = { __ModuleLoader__: { load(definition) { loaded = definition } } }
   const fn = new Function('window', `${code}\nreturn window.__ModuleLoader__;`)
   fn(window)
-  assert.equal(loaded.id, 'dsh-advisor')
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(loaded.id, manifest.name, 'client factory id follows the npm package name used by DSH module loader')
+  assert.equal(manifest.name, '@yjh051108/dsh-advisor')
   const module = { exports: {} }
   loaded.factory((id) => { if (id === 'react') return ReactStub; throw new Error(`unexpected runtime dependency: ${id}`) })
   // The factory returns its exports; the wrapper's local module is not visible here.
@@ -1675,4 +1686,268 @@ test('oversized custom advice falls back to the short overflow note only when th
   assert.equal(ctx2.llm.calls.length, 1)
   assert.equal(denied.messages.length, 0, 'short overflow notice is never appended unconditionally into a full request')
   ctx2.dispose()
+})
+
+test('advisor retries locally with oldest inline images omitted when the route reports IMAGE_OFFLOAD_REQUIRED', async () => {
+  const info = { context: { contextWindow: 128_000 }, defaultMaxTokens: 4_096, inputModalities: ['text', 'image'] }
+  const counts = []
+  const sentNames = []
+  const llm = {
+    async resolveModelInfo() { return info },
+    stream(options) {
+      const images = options.messages[0].content.filter(block => block.type === 'image').length
+      counts.push(images)
+      sentNames.push(options.messages[0].content.filter(block => block.type === 'image').map(block => block.attachment?.name))
+      if (images > 3) return (async function* () {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'IMAGE_OFFLOAD_REQUIRED', message: 'DeepSeek Messages base64 request images exceed the route budget; 2 more oldest occurrence(s) must be offloaded.', offloadImages: 2 } } }
+      })()
+      return (async function* () {
+        yield { type: 'text-delta', text: 'vision advice after offload' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    },
+  }
+  const messages = []
+  for (let index = 0; index < 5; index++) {
+    const m = user(`image message ${index}`)
+    m.content.push(imageBlock(index % 2 ? 'b' : 'a', `shot-${index}.png`))
+    messages.push(m)
+  }
+  const result = await runConsultation({ llm }, { sessionId: 's-image-retry', kind: 'tool', selection: { enabled: true, provider: 'deepseek', model: 'vision' }, messages, canAskUser: false, signal: new AbortController().signal })
+  assert.equal(result.outcome, 'advice')
+  assert.equal(result.text, 'vision advice after offload')
+  assert.deepEqual(counts, [5, 3], 'first request sends all five, retry drops exactly the two oldest reported by the adapter')
+  assert.deepEqual(sentNames[1], ['shot-2.png', 'shot-3.png', 'shot-4.png'], 'the newest three images are retained in order')
+})
+
+test('inline image admission counts repeated references to the same attachment block separately', () => {
+  const shared = imageBlock('a', 'same.png')
+  const messages = [user('FIRST TASK')]
+  for (let index = 0; index < 5; index++) {
+    const m = user(`same image occurrence ${index}`)
+    m.content.push(shared)
+    messages.push(m)
+  }
+  for (const [limit, expected] of [[0, 0], [1, 1], [3, 3], [9, 5]]) {
+    const result = serializeTranscript({ systemPrompt: '', messages, supportsImages: true, maxInlineImages: limit })
+    const images = result.content.filter(block => block.type === 'image').length
+    const text = result.content.filter(block => block.type === 'text').map(block => block.text).join('')
+    assert.equal(images, expected, `maxInlineImages=${limit} keeps ${expected} occurrences even with identical object identity`)
+    assert.equal((text.match(/\[image omitted\]/g) ?? []).length, 5 - expected)
+  }
+})
+
+test('advisor image fallback parses a drop count from provider wording and can fall back to no inline images', async () => {
+  const info = { context: { contextWindow: 128_000 }, defaultMaxTokens: 4_096, inputModalities: ['text', 'image'] }
+  const counts = []
+  const texts = []
+  const llm = {
+    async resolveModelInfo() { return info },
+    stream(options) {
+      const content = options.messages[0].content
+      counts.push(content.filter(block => block.type === 'image').length)
+      texts.push(content.filter(block => block.type === 'text').map(block => block.text).join(''))
+      return (async function* () {
+        if (content.some(block => block.type === 'image')) {
+          yield { type: 'finish', reason: { kind: 'error', failure: { code: 'PROVIDER_ERROR', message: 'DeepSeek Messages base64 request images exceed the route budget; 99 more oldest occurrence(s) must be offloaded.' } } }
+        } else {
+          yield { type: 'text-delta', text: 'text-only verdict' }
+          yield { type: 'finish', reason: { kind: 'stop' } }
+        }
+      })()
+    },
+  }
+  const first = user('image one'); first.content.push(imageBlock('a', 'one.png'))
+  const second = user('plain followup'); second.content.push(imageBlock('b', 'two.png'))
+  const result = await runConsultation({ llm }, { sessionId: 's-image-fallback', kind: 'proactive', selection: { enabled: true, provider: 'deepseek', model: 'vision' }, messages: [first, second], canAskUser: false, signal: new AbortController().signal })
+  assert.equal(result.outcome, 'advice')
+  assert.equal(result.text, 'text-only verdict')
+  assert.deepEqual(counts, [2, 0], 'provider wording with an explicit drop count removes that many oldest occurrences in one retry')
+  assert.ok(texts.at(-1).includes('[image omitted]'), 'omitted images are visible to the reviewer as placeholders')
+})
+
+test('advisor handles a thrown LlmError carrying IMAGE_OFFLOAD_REQUIRED and retries with fewer inline images', async () => {
+  const info = { context: { contextWindow: 128_000 }, defaultMaxTokens: 4_096, inputModalities: ['text', 'image'] }
+  const counts = []
+  const llm = {
+    async resolveModelInfo() { return info },
+    stream(options) {
+      const images = options.messages[0].content.filter(block => block.type === 'image').length
+      counts.push(images)
+      if (images > 2) return {
+        async *[Symbol.asyncIterator]() {
+          const error = new Error('DeepSeek Messages base64 request images exceed the route budget; 3 more oldest occurrence(s) must be offloaded.')
+          error.code = 'IMAGE_OFFLOAD_REQUIRED'
+          error.failure = { code: 'IMAGE_OFFLOAD_REQUIRED', message: error.message, offloadImages: images - 2 }
+          throw error
+        },
+      }
+      return (async function* () {
+        yield { type: 'text-delta', text: 'recovered from thrown LlmError' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    },
+  }
+  const messages = Array.from({ length: 6 }, (_, index) => { const m = user(`image ${index}`); m.content.push(imageBlock(index % 2 ? 'b' : 'a', `thrown-${index}.png`)); return m })
+  const result = await runConsultation({ llm }, { sessionId: 's-thrown-image', kind: 'proactive', selection: { enabled: true, provider: 'deepseek', model: 'vision' }, messages, canAskUser: false, signal: new AbortController().signal })
+  assert.equal(result.outcome, 'advice')
+  assert.equal(result.text, 'recovered from thrown LlmError')
+  assert.deepEqual(counts, [6, 2])
+})
+
+test('automatic reviews cap transient retries while manual tool consultations keep the provider policy', async () => {
+  const info = { context: { contextWindow: 128_000 }, defaultMaxTokens: 4_096, inputModalities: ['text'] }
+  function failingLlm() {
+    let calls = 0
+    return {
+      get calls() { return calls },
+      async resolveModelInfo() { return info },
+      async prepareCall() { return { retryPolicy: { mode: 'always', initialDelayMs: 1, maxDelayMs: 2, jitterRatio: 0 } } },
+      stream() {
+        calls += 1
+        return (async function* () {
+          yield { type: 'finish', reason: { kind: 'error', failure: { code: 'TRANSPORT', message: 'DeepSeek Messages transport failed' } } }
+        })()
+      },
+    }
+  }
+  const messages = [user('work')]
+  const base = { sessionId: 's-retry-budget', selection: { enabled: true, provider: 'mock', model: 'reviewer' }, messages, canAskUser: false, signal: new AbortController().signal }
+  const automatic = failingLlm()
+  const autoResult = await runConsultation({ llm: automatic, random: () => 0.5 }, { ...base, kind: 'proactive' })
+  assert.equal(autoResult.outcome, 'provider_error')
+  assert.equal(automatic.calls, 1 + AUTO_REVIEW_MAX_RETRIES, 'automatic review performs the initial attempt plus at most two bounded retries')
+  assert.equal(autoResult.failureReason, 'DeepSeek Messages transport failed')
+
+  // Manual consult has no artificial two-retry cap; aborting the outer signal
+  // ends it quickly here after several policy retries.
+  const manual = failingLlm()
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(new Error('stop manual test')), 35)
+  const manualResult = await runConsultation({ llm: manual, random: () => 0.5 }, { ...base, kind: 'tool', signal: controller.signal })
+  assert.equal(manualResult.outcome, 'cancelled')
+  assert.ok(manual.calls > 1 + AUTO_REVIEW_MAX_RETRIES, 'tool consultations are not bound by the automatic retry cap')
+})
+
+test('automatic proactive review backs off after failure, stops blocking steps, and a settings change clears the pause', async () => {
+  const cfg = { enabled: true, mode: 'proactive', reviewEverySteps: 1, defaultAdvisor: { enabled: false, provider: '', model: '', reasoningEffort: '' }, sessions: { sb: { enabled: true, provider: 'mock', model: 'reviewer', reasoningEffort: '' } } }
+  const errors = []
+  const ctx = makeHarness(cfg, () => (async function* () {
+    errors.push(1)
+    yield { type: 'finish', reason: { kind: 'error', failure: { code: 'TRANSPORT', message: 'DeepSeek Messages transport failed' } } }
+  })())
+  apply(ctx, { get: () => cfg })
+  const agent = makeAgent('sb')
+  ctx.agents.list().push(agent)
+  ctx.emit('agent/created', { agent, source: 'fresh' })
+  const signal = new AbortController().signal
+  const payload = { agent, turn: 1, step: 2, messages: [], signal, modelSelection: { provider: 'mock', model: 'main-model' } }
+  const next = async () => ({ kind: 'enter', messages: [] })
+  const failed = await ctx.emitReturn('agent/pre-step', payload, next)
+  assert.equal(failed.messages.length, 1)
+  assert.match(failed.messages[0].content[0].text, /returned no advice \(DeepSeek Messages transport failed\)/)
+  assert.equal(errors.length, 1)
+  // Next steps/turns within five minutes skip paid calls and return host input unchanged.
+  const blocked = await ctx.emitReturn('agent/pre-step', { ...payload, step: 3 }, async () => ({ kind: 'enter', messages: [{ id: 'keep-me', role: 'user', content: [{ type: 'text', text: 'host input' }], source: { kind: 'runtime-context' } }] }))
+  assert.equal(errors.length, 1, 'failed provider is not called again immediately')
+  assert.equal(blocked.messages[0].id, 'keep-me')
+  // A config change (for example correcting the API key/model) clears the pause.
+  ctx.emit('settings/document-updated', 'dsh-advisor', 2)
+  await ctx.emitReturn('agent/pre-step', { ...payload, step: 4 }, next)
+  assert.equal(errors.length, 2, 'settings update retries immediately')
+  ctx.dispose()
+})
+
+test('a never-returning stream that ignores AbortSignal is bounded by the automatic review deadline and clears the live status', async () => {
+  const cfg = { enabled: true, mode: 'proactive', reviewEverySteps: 1, defaultAdvisor: { enabled: false, provider: '', model: '', reasoningEffort: '' }, sessions: { shang: { enabled: true, provider: 'mock', model: 'reviewer', reasoningEffort: '' } } }
+  let streamCalls = 0
+  const ctx = makeHarness(cfg, textStream('unused'))
+  // Completely ignore AbortSignal and never resolve/yield. Only the outer
+  // consultation deadline can settle this review.
+  ctx.llm.stream = () => { streamCalls += 1; return (async function* () { await new Promise(() => {}) })() }
+  apply(ctx, { get: () => cfg }, { timeoutMs: 30 })
+  const agent = makeAgent('shang')
+  ctx.agents.list().push(agent)
+  ctx.emit('agent/created', { agent, source: 'fresh' })
+  assert.equal(typeof ctx.sseHandler, 'function')
+  const live = []
+  const req = { method: 'GET', on() {} }
+  const res = { writeHead() {}, write(chunk) { live.push(String(chunk)); return true }, on() {}, end() {} }
+  ctx.sseHandler(req, res)
+  const signal = new AbortController().signal
+  const payload = { agent, turn: 1, step: 2, messages: [], signal, modelSelection: { provider: 'mock', model: 'main-model' } }
+  const next = async () => ({ kind: 'enter', messages: [] })
+  const started = Date.now()
+  const decision = await ctx.emitReturn('agent/pre-step', payload, next)
+  const elapsed = Date.now() - started
+  assert.ok(elapsed >= 20 && elapsed < 1_000, `automatic review returned at its deadline, elapsed=${elapsed}ms`)
+  assert.equal(decision.kind, 'enter', 'host decision is preserved so the main model can continue')
+  assert.equal(decision.messages.length, 1)
+  assert.match(decision.messages[0].content[0].text, /did not answer in time/)
+  assert.ok(live.some(line => line.includes('"type":"running"')), 'running status was published')
+  assert.ok(live.some(line => line.includes('"type":"settled"') && line.includes('"outcome":"timed_out"')), 'settled status clears running row')
+  // Reconnecting after settlement receives an empty snapshot, not a stale spinner.
+  const reconnect = []
+  ctx.sseHandler({ method: 'GET', on() {} }, { writeHead() {}, write(chunk) { reconnect.push(String(chunk)); return true }, on() {}, end() {} })
+  const snapshot = JSON.parse(reconnect[0].replace(/^data:\s*/, '').trim())
+  assert.equal(snapshot.type, 'snapshot')
+  assert.deepEqual(snapshot.activities, [])
+  // The failure pause also means the following due step skips the dead provider rather than blocking again.
+  const after = await ctx.emitReturn('agent/pre-step', { ...payload, step: 3 }, next)
+  assert.equal(after.kind, 'enter')
+  assert.equal(after.messages.length, 0)
+  assert.equal(streamCalls, 1)
+  ctx.dispose()
+})
+
+test('a thrown TRANSPORT LlmError settles immediately without consuming the retry policy, unlike a finish-event error', async () => {
+  const info = { context: { contextWindow: 128_000 }, defaultMaxTokens: 4_096, inputModalities: ['text'] }
+  let calls = 0
+  const llm = {
+    async resolveModelInfo() { return info },
+    async prepareCall() { return { retryPolicy: { mode: 'always', initialDelayMs: 1, maxDelayMs: 2, jitterRatio: 0 } } },
+    stream() {
+      calls += 1
+      return { async *[Symbol.asyncIterator]() { const e = new Error('DeepSeek Messages transport failed'); e.code = 'TRANSPORT'; e.failure = { code: 'TRANSPORT', message: e.message }; throw e } }
+    },
+  }
+  const result = await runConsultation({ llm }, { sessionId: 's-thrown-transport', kind: 'proactive', selection: { enabled: true, provider: 'deepseek-official', model: 'deepseek-flash' }, messages: [user('work')], canAskUser: false, signal: new AbortController().signal })
+  assert.equal(result.outcome, 'provider_error')
+  assert.equal(result.failureCode, 'TRANSPORT')
+  assert.equal(result.failureReason, 'DeepSeek Messages transport failed')
+  assert.equal(calls, 1, 'thrown transport failure keeps the original immediate fallback rather than adding retries')
+})
+
+test('automatic backoff uses structured AUTH codes and normal authentication wording for the 30-minute pause', async () => {
+  const realNow = Date.now
+  let now = 1_900_000_000_000
+  Date.now = () => now
+  try {
+    for (const failure of [
+      { code: 'AUTH', message: 'credential rejected by gateway' },
+      { code: 'HTTP_401', message: 'Authentication Fails, Your api key: ****test is invalid' },
+    ]) {
+      const cfg = { enabled: true, mode: 'proactive', reviewEverySteps: 1, defaultAdvisor: { enabled: false, provider: '', model: '', reasoningEffort: '' }, sessions: { sa: { enabled: true, provider: 'mock', model: 'reviewer', reasoningEffort: '' } } }
+      let calls = 0
+      const ctx = makeHarness(cfg, () => { calls += 1; return (async function* () { yield { type: 'finish', reason: { kind: 'error', failure } } })() })
+      apply(ctx, { get: () => cfg })
+      const agent = makeAgent('sa')
+      ctx.agents.list().push(agent)
+      ctx.emit('agent/created', { agent, source: 'fresh' })
+      const signal = new AbortController().signal
+      const next = async () => ({ kind: 'enter', messages: [] })
+      await ctx.emitReturn('agent/pre-step', { agent, turn: 1, step: 2, messages: [], signal, modelSelection: { provider: 'mock', model: 'main-model' } }, next)
+      assert.equal(calls, 1)
+      now += 29 * 60_000
+      await ctx.emitReturn('agent/pre-step', { agent, turn: 1, step: 3, messages: [], signal, modelSelection: { provider: 'mock', model: 'main-model' } }, next)
+      assert.equal(calls, 1, `${failure.code}: still paused before 30 minutes`)
+      now += 2 * 60_000
+      await ctx.emitReturn('agent/pre-step', { agent, turn: 1, step: 4, messages: [], signal, modelSelection: { provider: 'mock', model: 'main-model' } }, next)
+      assert.equal(calls, 2, `${failure.code}: retried after 30-minute pause`)
+      ctx.dispose()
+      now += 60 * 60_000
+    }
+  } finally {
+    Date.now = realNow
+  }
 })

@@ -196,6 +196,7 @@ export class ActivityFeed {
   private readonly listeners = new Set<() => void>()
   private source: EventSource | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
+  private disconnectTimer: ReturnType<typeof setTimeout> | undefined
   private seq = 0
   private disposed = false
 
@@ -220,8 +221,23 @@ export class ActivityFeed {
     try {
       const source = new EventSource('/api/dsh-advisor/events')
       this.source = source
-      source.onopen = () => { this.publish({ ...this.state, connected: true }) }
-      source.onerror = () => { this.publish({ ...this.state, connected: false }) }
+      source.onopen = () => {
+        if (this.disconnectTimer !== undefined) { clearTimeout(this.disconnectTimer); this.disconnectTimer = undefined }
+        this.publish({ ...this.state, connected: true })
+      }
+      source.onerror = () => {
+        this.publish({ ...this.state, connected: false })
+        // A lost host/SSE connection must not leave a spinner counting forever.
+        // If automatic reconnect has not restored it shortly, clear running rows;
+        // the reconnect snapshot restores a genuinely live review.
+        if (this.disconnectTimer === undefined) {
+          this.disconnectTimer = setTimeout(() => {
+            this.disconnectTimer = undefined
+            if (this.disposed || this.source !== source || this.state.connected) return
+            if (Object.keys(this.state.activities).length > 0) this.publish({ ...this.state, activities: {} })
+          }, 2_000)
+        }
+      }
       source.onmessage = (event) => { this.onMessage(event.data) }
     } catch {
       this.publish({ ...this.state, connected: false })
@@ -284,6 +300,8 @@ export class ActivityFeed {
     this.disposed = true
     if (this.noticeTimer !== undefined) clearTimeout(this.noticeTimer)
     this.noticeTimer = undefined
+    if (this.disconnectTimer !== undefined) clearTimeout(this.disconnectTimer)
+    this.disconnectTimer = undefined
     try { this.source?.close() } catch { /* already closed */ }
     this.source = undefined
     this.listeners.clear()

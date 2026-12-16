@@ -70,6 +70,8 @@ export interface AdvisorResult {
   reasoningEffort: string
   usage?: AdvisorUsage
   failureReason?: string
+  /** Structured provider failure code when available (for example AUTH or TRANSPORT). */
+  failureCode?: string
 }
 
 export interface AdvisorActivity {

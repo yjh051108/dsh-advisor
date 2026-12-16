@@ -14,7 +14,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-53%20passing-68764A?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-62%20passing-68764A?style=flat-square)
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -74,6 +74,16 @@ ADVISOR 是坐在另一把椅子上的第二个模型。它看到同一份上下
 
 **要求：** DeepSeek Harness `0.3.0-rc.2`（其他版本未验证），本地安装脚本需要 Node.js ≥ 22.12；Windows / macOS / Linux。`lib/` 已预构建，无需安装运行时 npm 依赖。
 
+### npm 分发（已准备，尚未成功发布到 registry）
+
+本插件的 scoped npm 包名**目标**是 **`@yjh051108/dsh-advisor`**；无 scope 的 npm 包 `dsh-advisor` 是另一个项目，不是本插件。截至 v1.2.0，这个 scoped 包**还没有成功发布**：发布需要 owner 在本机登录 npm 且拥有该 scope 的发布权限，或配置仓库 Secret `NPM_TOKEN`。`npm view` 返回 404 只能说明名字当前没有公开可读的包，并不代表有发布权限。
+
+等 registry 上出现正式版本后，在 DSH 打开 **插件 → 添加插件**，输入 `@yjh051108/dsh-advisor`（或固定版本 `@yjh051108/dsh-advisor@<version>`），安装后启用，若 DSH 提示需要则重启。以 registry 依赖按自身包名安装后，DSH 会把它标成 `update: 'registry'`：**插件 → 刷新**会检查 registry 新版本，卡片显示 **Update available**，详情页可点 **Update**。DSH 原生是「检查 + 确认后更新」，不是静默后台安装；失败会保留或恢复已安装版本。
+
+配置好 `NPM_TOKEN` 后，发布由 tag 触发的 `.github/workflows/publish-npm.yml` 自动完成。下面的本地 `link:` 安装仅供开发，不能远程更新；把旧的本地链接迁移到 scoped 名称时会保留原 `dsh-advisor` 配置 id 和全部设置。
+
+### 从源码安装（开发）
+
 ```bash
 git clone https://github.com/yjh051108/dsh-advisor.git
 cd dsh-advisor
@@ -84,7 +94,7 @@ node scripts/install-profile.mjs desktop   # 目标 profile，DSH_HOME 默认 ~/
 
 **卸载 / 回滚：** `node scripts/install-profile.mjs --uninstall desktop`，或恢复带时间戳的备份后重启。运行时设置保存在 profile 配置的 `id: dsh-advisor` 下，残留项不会生效。
 
-[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.1.6.tgz` 发布包，方便手动安装或再打包。
+[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.1.6.tgz` 发布包，方便手动安装或再打包；scoped 的 v1.2.0 registry 发布还需先完成 npm 登录认证。
 
 ## 使用
 
@@ -118,7 +128,7 @@ node scripts/install-profile.mjs desktop   # 目标 profile，DSH_HOME 默认 ~/
 ```bash
 npm run typecheck   # 离线类型检查（最小 React 类型 shim）
 npm run build       # 重建 lib/index.js + lib/client.js
-npm test            # 53 项单元/生命周期测试
+npm test            # 62 项单元/生命周期测试
 ```
 
 覆盖配置归一化与默认/跟随主模型解析、tool/proactive/final 状态机、提示词与转录转义、超时/取消/重试、过期建议防护、压缩与 Goal 边界、分词一致性与随机模糊测试。构建使用工作区里的 `tsdown`；发布包自带构建产物。

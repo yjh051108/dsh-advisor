@@ -7,6 +7,9 @@
 import {
   ADVISOR_CALL_TIMEOUT_MS,
   ADVISOR_LIMIT_HINT_MS,
+  AUTO_REVIEW_MAX_RETRIES,
+  AUTO_REVIEW_MAX_RETRY_WAIT_MS,
+  MAX_IMAGE_OFFLOAD_RETRIES,
   adviceText,
   createAdvisorContextMessage,
   fitAdvice,
@@ -68,7 +71,7 @@ export { serializeTranscript }
 export { goalCompletedInStretch, isAcceptedGoalCompletionResult } from './goal.ts'
 export { toolSystemPrompt, reviewSystemPrompt, ADVISOR_SYSTEM_PROMPT_GUIDANCE, ADVISOR_TOOL_DESCRIPTION, NO_CONCERNS }
 export { effectivePrompts, builtinPromptValues } from './prompts.ts'
-export { ADVISOR_CALL_TIMEOUT_MS, ADVISOR_LIMIT_HINT_MS, MAX_ADVICE_CHARS, ADVICE_CUT_NOTE }
+export { ADVISOR_CALL_TIMEOUT_MS, ADVISOR_LIMIT_HINT_MS, AUTO_REVIEW_MAX_RETRIES, AUTO_REVIEW_MAX_RETRY_WAIT_MS, MAX_IMAGE_OFFLOAD_RETRIES, MAX_ADVICE_CHARS, ADVICE_CUT_NOTE }
 export {
   estimateTextTokens,
   resolveAdvisorInputLimit,
@@ -97,6 +100,23 @@ interface SessionRuntimeState {
   compactedInStretch: boolean
   mainSelection: { provider: string; model: string; reasoningEffort?: string } | null
   lastMode: string | null
+}
+
+interface AutoReviewBackoff {
+  key: string
+  until: number
+  failures: number
+  outcome: string
+}
+
+const AUTO_REVIEW_BASE_BACKOFF_MS = 5 * 60_000
+const AUTO_REVIEW_MAX_BACKOFF_MS = 30 * 60_000
+const AUTO_REVIEW_AUTH_BACKOFF_MS = 30 * 60_000
+const AUTO_REVIEW_UNAVAILABLE_BACKOFF_MS = 5 * 60_000
+
+function isAuthenticationFailure(reason: string, code?: string): boolean {
+  if (['AUTH', 'MISSING_CREDENTIAL', 'UNAUTHORIZED', 'FORBIDDEN'].includes(String(code ?? ''))) return true
+  return /authentication fails|api[ _-]?key.{0,24}(invalid|missing|expired)|invalid.{0,24}api[ _-]?key|unauthorized|\b401\b|\b403\b/i.test(reason)
 }
 
 function freshState(turn: number): SessionRuntimeState {
@@ -203,16 +223,20 @@ function createToolDefinition(deps: AdvisorDependencies, getCtx: () => any, read
  * @param ctx host Context with tools, systemPrompt, agents and llm.
  * @param configInput volatile Loader config reference or a plain snapshot.
  */
-export function apply(ctx: any, configInput?: unknown): void {
+export function apply(ctx: any, configInput?: unknown, testOverrides?: Partial<AdvisorDependencies>): void {
   const readConfig = (): AdvisorConfig => readLiveConfig(configInput)
   const hub = new AdvisorActivityHub()
-  const deps: AdvisorDependencies = { llm: ctx.llm, nowMs: Date.now }
+  const deps: AdvisorDependencies = { llm: ctx.llm, nowMs: Date.now, ...testOverrides }
   const states = new Map<string, SessionRuntimeState>()
   // DSH writes a compaction/summary event before the checkpoint replaces the
   // history. Remember it until the next pre-step consumes it, even if no state
   // exists yet for that session; bounded so idle manual compactions cannot
   // accumulate entries forever.
   const pendingCompactions = new Set<string>()
+  // Automatic reviews pause after provider failures instead of blocking every
+  // following step/turn. Manual advisor tool calls remain available. Settings
+  // changes clear this map so a corrected key/model is tried immediately.
+  const autoReviewBackoff = new Map<string, AutoReviewBackoff>()
   const visible = new WeakSet<object>()
   let disposed = false
   const toolDefinition = createToolDefinition(deps, () => ctx, readConfig, (sessionId) => states.get(sessionId))
@@ -374,6 +398,38 @@ export function apply(ctx: any, configInput?: unknown): void {
     hub.settle(settlement)
   }
 
+  const autoReviewKey = (binding: NonNullable<ReturnType<typeof activeBinding>>): string =>
+    `${binding.mode}|${binding.selection.provider}/${binding.selection.model}|${binding.selection.reasoningEffort ?? ''}`
+
+  /** Pause automatic reviews after provider failures. Tool calls and config changes are never paused by this. */
+  const recordAutomaticReview = (
+    sessionId: string,
+    binding: NonNullable<ReturnType<typeof activeBinding>>,
+    result: AdvisorResult,
+  ): void => {
+    if (result.outcome === 'advice' || result.outcome === 'truncated' || result.outcome === 'no_concerns') {
+      autoReviewBackoff.delete(sessionId)
+      return
+    }
+    if (result.outcome === 'cancelled') return
+    const key = autoReviewKey(binding)
+    const previous = autoReviewBackoff.get(sessionId)
+    const failures = (previous?.key === key ? previous.failures : 0) + 1
+    const reason = `${result.failureReason ?? ''} ${result.modelText ?? ''}`
+    const delayMs = isAuthenticationFailure(reason, result.failureCode)
+      ? AUTO_REVIEW_AUTH_BACKOFF_MS
+      : result.outcome === 'model_unavailable'
+        ? AUTO_REVIEW_UNAVAILABLE_BACKOFF_MS
+        : Math.min(AUTO_REVIEW_MAX_BACKOFF_MS, AUTO_REVIEW_BASE_BACKOFF_MS * 2 ** Math.min(failures - 1, 8))
+    autoReviewBackoff.set(sessionId, { key, until: Date.now() + delayMs, failures, outcome: result.outcome })
+    try { ctx.logger?.info?.('[dsh-advisor] automatic review paused for %dms after %d failure(s): %s', delayMs, failures, result.outcome) } catch { /* logging only */ }
+  }
+
+  const automaticReviewPaused = (sessionId: string, binding: NonNullable<ReturnType<typeof activeBinding>>): boolean => {
+    const backoff = autoReviewBackoff.get(sessionId)
+    return Boolean(backoff && backoff.key === autoReviewKey(binding) && Date.now() < backoff.until)
+  }
+
   const consultWithActivity = async (
     agent: HostAgent,
     binding: NonNullable<ReturnType<typeof activeBinding>>,
@@ -418,6 +474,7 @@ export function apply(ctx: any, configInput?: unknown): void {
       }
     }
     settleActivity(activity, result, kind)
+    recordAutomaticReview(agent.session.id, binding, result)
     try { ctx.logger?.info?.('[dsh-advisor] %s review settled: %o', kind, { sessionId: agent.session.id, steps, provider: binding.selection.provider, model: binding.selection.model, outcome: result.outcome, durationMs: result.durationMs, usage: result.usage }) } catch { /* logging only */ }
     return result
   }
@@ -448,11 +505,13 @@ export function apply(ctx: any, configInput?: unknown): void {
   ctx.on('agent/created', ({ agent }: { agent: HostAgent }) => {
     states.delete(agent.session.id)
     pendingCompactions.delete(agent.session.id)
+    autoReviewBackoff.delete(agent.session.id)
     offerTools(agent)
   })
   ctx.on('agent/disposed', ({ agent }: { agent: HostAgent }) => {
     states.delete(agent.session.id)
     pendingCompactions.delete(agent.session.id)
+    autoReviewBackoff.delete(agent.session.id)
     visible.delete(agent)
   })
   ctx.on('session/event', (session: any, event: any) => {
@@ -467,7 +526,10 @@ export function apply(ctx: any, configInput?: unknown): void {
     }
   })
 
-  const refreshOnSettings = (): void => { refreshAllAgents() }
+  const refreshOnSettings = (): void => {
+    autoReviewBackoff.clear()
+    refreshAllAgents()
+  }
   ctx.on('settings/document-updated', (ns: string) => {
     if (ns === 'dsh-advisor' || ns === undefined) refreshOnSettings()
   })
@@ -514,6 +576,7 @@ export function apply(ctx: any, configInput?: unknown): void {
     // An accepted Goal completion ends the work this stretch: original
     // dueSteps/finalReviewSteps refuse more review work until a new boundary.
     if (goalCompletedInStretch(agent.session.deriveMessages())) return decision
+    if (automaticReviewPaused(sessionId, binding)) return decision
     const compactionDue = compactionCandidate && lastVisibleIsToolResult(agent)
     if (!intervalDue && !compactionDue) return decision
     const pendingMessages = decision?.messages
@@ -563,6 +626,7 @@ export function apply(ctx: any, configInput?: unknown): void {
     const state = states.get(agent.session.id)
     if (!state || state.finalInFlight || state.awaitingFinalResponse) return
     if (goalCompletedInStretch(agent.session.deriveMessages())) return
+    if (automaticReviewPaused(agent.session.id, binding)) return
     // the reference does not spend a review on a turn's sole direct reply: there must
     // be at least one earlier assistant step of work in this turn (tool use,
     // etc.) that the final review has not already covered. A simple answer at
@@ -602,6 +666,7 @@ export function apply(ctx: any, configInput?: unknown): void {
       disposed = true
       states.clear()
       pendingCompactions.clear()
+      autoReviewBackoff.clear()
       hub.dispose()
     }
   }, 'dsh-advisor: close runtime')

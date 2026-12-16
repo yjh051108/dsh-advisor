@@ -1,6 +1,7 @@
 # Bundle patch for the DSH Advisor plugin. The profile entry id is also the
-# settings namespace used by configForms.
+# settings namespace used by configForms. The package name is the scoped npm
+# package; the unscoped dsh-advisor name belongs to a different project.
 - insert:
     - id: dsh-advisor
-      name: 'dsh-advisor'
+      name: '@yjh051108/dsh-advisor'
       config: {}

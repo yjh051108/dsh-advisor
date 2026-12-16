@@ -32,6 +32,10 @@ import type {
 
 export const ADVISOR_CALL_TIMEOUT_MS = 5 * 60_000
 export const ADVISOR_LIMIT_HINT_MS = 35_000
+/** Automatic (non-tool) reviews get a small bounded retry budget so a dead provider cannot block every step. */
+export const AUTO_REVIEW_MAX_RETRIES = 2
+export const AUTO_REVIEW_MAX_RETRY_WAIT_MS = 30_000
+export const MAX_IMAGE_OFFLOAD_RETRIES = 2
 export const ADVISOR_REVIEW_CUSTOM_TYPE = 'advisor-review'
 export const ADVISOR_SOURCE_KIND = 'advisor-review'
 
@@ -392,15 +396,21 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
           failureReason: 'advisor prompt exceeds model context window',
         }
       }
-      const transcript = serializeTranscript({
-        systemPrompt: extractSystemPrompt(request.messages),
-        messages: request.messages,
-        canAskUser: request.canAskUser,
-        closingNote: [request.timelineContext, kind === 'proactive' ? prompts.proactiveNote : kind === 'final' ? prompts.finalNote : undefined].filter(Boolean).join('\n\n') || undefined,
-        budgetTokens,
-        supportsImages,
-      })
-      omittedMessages = transcript.omittedMessages
+      const closingNote = [request.timelineContext, kind === 'proactive' ? prompts.proactiveNote : kind === 'final' ? prompts.finalNote : undefined].filter(Boolean).join('\n\n') || undefined
+      const buildTranscript = (maxInlineImages?: number) => {
+        const next = serializeTranscript({
+          systemPrompt: extractSystemPrompt(request.messages),
+          messages: request.messages,
+          canAskUser: request.canAskUser,
+          closingNote,
+          budgetTokens,
+          supportsImages,
+          ...(maxInlineImages === undefined ? {} : { maxInlineImages }),
+        })
+        omittedMessages = next.omittedMessages
+        return next
+      }
+      let transcript = buildTranscript()
       // serializeTranscript deliberately keeps the newest message even when it
       // alone exceeds the budget. Recheck the final materialized request before
       // sending: system + every text/image block + explicit maxTokens must fit.
@@ -424,37 +434,89 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
       let finish: any
       const random = deps.random ?? Math.random
       let retriesDone = 0
+      let automaticRetryWaitMs = 0
+      let imageRetriesDone = 0
       for (;;) {
         text = ''
         usage = undefined
         finish = undefined
-        for await (const chunk of deps.llm.stream({
-          ...(callConfig ?? {}),
-          provider: selection.provider,
-          model: selection.model,
-          ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
-          maxTokens: outputBudget,
-          system: systemPrompt,
-          messages: [{ role: 'user', content: transcript.content }],
-          // DSH adapters use this as a route/cache-affinity identity. Keep the
-          // advisor's prefix cache separate from the main conversation, matching
-          // the reference's `${sessionId}:advisor` cache key.
-          sessionId: `${request.sessionId}:advisor`,
-          signal,
-        })) {
-          if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-          else if (chunk?.type === 'usage') usage = usageOf(chunk.usage)
-          else if (chunk?.type === 'finish') finish = chunk.reason
+        try {
+          for await (const chunk of deps.llm.stream({
+            ...(callConfig ?? {}),
+            provider: selection.provider,
+            model: selection.model,
+            ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+            maxTokens: outputBudget,
+            system: systemPrompt,
+            messages: [{ role: 'user', content: transcript.content }],
+            // DSH adapters use this as a route/cache-affinity identity. Keep the
+            // advisor's prefix cache separate from the main conversation, matching
+            // the reference's `${sessionId}:advisor` cache key.
+            sessionId: `${request.sessionId}:advisor`,
+            signal,
+          })) {
+            if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+            else if (chunk?.type === 'usage') usage = usageOf(chunk.usage)
+            else if (chunk?.type === 'finish') finish = chunk.reason
+          }
+        } catch (error: any) {
+          if (signal.aborted) break
+          const failure = error?.failure && typeof error.failure === 'object' ? error.failure : { code: error?.code, message: error instanceof Error ? error.message : String(error) }
+          // DSH adapters throw TRANSPORT/auth failures as LlmError; historically
+          // those settled immediately rather than consuming the retry policy.
+          // Only convert the thrown image-budget failure so it can use the
+          // local inline-image downgrade below without lengthening other waits.
+          const imageBudget = failure.code === 'IMAGE_OFFLOAD_REQUIRED'
+            || /base64 request images exceed the route budget|must be offloaded/i.test(String(failure.message ?? ''))
+          if (!imageBudget) throw error
+          finish = { kind: 'error', failure }
         }
         if (signal.aborted) break
+        // A direct one-shot call bypasses DSH's agent-loop image offload hook.
+        // When the route reports its base64 image budget is exceeded, retry the
+        // advisor locally with the oldest N occurrences replaced by placeholders;
+        // never mutate the main session's attachments. Each step strictly lowers
+        // the inline image count, so this cannot loop forever.
+        if (finish?.kind === 'error' && imageRetriesDone < MAX_IMAGE_OFFLOAD_RETRIES && transcript.content.some(block => block.type === 'image')) {
+          const failure = finish.failure ?? {}
+          const imageBudget = failure.code === 'IMAGE_OFFLOAD_REQUIRED'
+            || /base64 request images exceed the route budget|must be offloaded/i.test(String(failure.message ?? ''))
+          if (imageBudget) {
+            const retained = transcript.content.filter(block => block.type === 'image').length
+            const stated = /(\d+)\s+more oldest occurrence/i.exec(String(failure.message ?? ''))
+            const requestedDrop = Number.isFinite(failure.offloadImages) && failure.offloadImages > 0
+              ? Math.trunc(failure.offloadImages)
+              : stated
+                ? Math.max(1, Number(stated[1]))
+                : retained
+            const nextLimit = Math.max(0, retained - Math.max(1, requestedDrop))
+            if (nextLimit < retained) {
+              const retried = buildTranscript(nextLimit)
+              const remaining = retried.content.filter(block => block.type === 'image').length
+              if (remaining < retained) {
+                transcript = retried
+                imageRetriesDone += 1
+                continue
+              }
+            }
+          }
+        }
         // Retry only transient/eligible failures, with the same provider
         // policy, providerRetryAfter support and bounded jittered backoff used
         // by DSH agent requests. The outer 5-minute deadline still bounds all
         // attempts and retries; partial text from a failed attempt is discarded.
-        if (retryPolicy && (finish?.kind === 'error' || finish?.kind === 'aborted')) {
+        const authenticationFailure = finish?.kind === 'error' && (
+          ['AUTH', 'MISSING_CREDENTIAL', 'UNAUTHORIZED', 'FORBIDDEN'].includes(String(finish.failure?.code ?? ''))
+          || /authentication fails|api[ _-]?key.{0,24}(invalid|missing|expired)|invalid.{0,24}api[ _-]?key|unauthorized|\b401\b|\b403\b/i.test(String(finish.failure?.message ?? ''))
+        )
+        if (retryPolicy && !authenticationFailure && (finish?.kind === 'error' || finish?.kind === 'aborted')) {
           const delay = retryDelayFor(retryPolicy, finish.failure, retriesDone, random)
-          if (delay !== undefined) {
+          const automatic = kind !== 'tool'
+          const automaticBudgetAllows = !automatic
+            || (retriesDone < AUTO_REVIEW_MAX_RETRIES && automaticRetryWaitMs + (delay ?? 0) <= AUTO_REVIEW_MAX_RETRY_WAIT_MS)
+          if (delay !== undefined && automaticBudgetAllows) {
             retriesDone += 1
+            if (automatic) automaticRetryWaitMs += delay
             if (!(await waitForRetry(delay, signal))) break
             continue
           }
@@ -467,7 +529,7 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
       if (finish && (finish.kind === 'error' || finish.kind === 'aborted')) {
         const reason = shortReason(finish.failure?.message ?? `stopped with ${finish.kind}`)
         const message = providerFailureText(reason)
-        return { ...base, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message, failureReason: reason, ...(usage ? { usage } : {}) }
+        return { ...base, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message, failureReason: reason, ...(typeof finish.failure?.code === 'string' ? { failureCode: finish.failure.code } : {}), ...(usage ? { usage } : {}) }
       }
 
       const raw = text.trim()
@@ -497,7 +559,8 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
     }
     const reason = shortReason(error)
     const message = providerFailureText(reason)
-    return { ...settleWithoutAdvice('provider_error', message, request, startedAt, now), omittedMessages, failureReason: reason }
+    const code = error && typeof error === 'object' && typeof (error as any).code === 'string' ? (error as any).code : undefined
+    return { ...settleWithoutAdvice('provider_error', message, request, startedAt, now), omittedMessages, failureReason: reason, ...(code ? { failureCode: code } : {}) }
   }
 }
 
