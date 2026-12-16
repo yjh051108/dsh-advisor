@@ -16,7 +16,7 @@
 - Package renamed from the unscoped `dsh-advisor` (already occupied on npm by an unrelated project) to **`@yjh051108/dsh-advisor`**; `publishConfig` targets the public npm registry with `access: public`, and `engines.dsh` declares DSH `>=0.3.0-rc.2`.
 - `cordis.patch.yml` now mounts `@yjh051108/dsh-advisor` while keeping the plugin/config id `dsh-advisor` and all existing settings. The client module-loader factory id in `tsdown.config.ts` now follows `package.json#name`; the rebuilt `lib/client.js` registers `@yjh051108/dsh-advisor`, fixing duplicate/wrong registration after the rename.
 - `scripts/install-profile.mjs` derives the package name from `package.json`, creates the scoped `node_modules/@yjh051108/dsh-advisor` link, and migrates only an old local `link:`/junction for this project plus the override's `name:` line, preserving config. Unrelated npm packages with the old name are never touched.
-- Added tag-triggered GitHub Actions workflow `.github/workflows/publish-npm.yml` (requires `NPM_TOKEN` repository secret and publish permission for the scope).
+- A tag-triggered npm publish workflow is prepared in the local workspace only; pushing it requires GitHub OAuth `workflow` scope, so it is not part of the public repository yet.
 - README English/Chinese document registry installation and DSH's manual-confirm update flow (`Plugins → Refresh → Update available → Update`). Local `link:` installs remain development-only and are not remotely updatable.
 
 ### Verification

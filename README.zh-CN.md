@@ -80,7 +80,7 @@ ADVISOR 是坐在另一把椅子上的第二个模型。它看到同一份上下
 
 等 registry 上出现正式版本后，在 DSH 打开 **插件 → 添加插件**，输入 `@yjh051108/dsh-advisor`（或固定版本 `@yjh051108/dsh-advisor@<version>`），安装后启用，若 DSH 提示需要则重启。以 registry 依赖按自身包名安装后，DSH 会把它标成 `update: 'registry'`：**插件 → 刷新**会检查 registry 新版本，卡片显示 **Update available**，详情页可点 **Update**。DSH 原生是「检查 + 确认后更新」，不是静默后台安装；失败会保留或恢复已安装版本。
 
-配置好 `NPM_TOKEN` 后，发布由 tag 触发的 `.github/workflows/publish-npm.yml` 自动完成。下面的本地 `link:` 安装仅供开发，不能远程更新；把旧的本地链接迁移到 scoped 名称时会保留原 `dsh-advisor` 配置 id 和全部设置。
+发布需要 owner 在本机登录 npm 且拥有发布权限，然后运行 `pnpm publish --access public --no-git-checks`（或配置等价 CI 凭据）；当前公开仓库尚未包含 tag 触发的自动发布工作流。下面的本地 `link:` 安装仅供开发，不能远程更新；把旧的本地链接迁移到 scoped 名称时会保留原 `dsh-advisor` 配置 id 和全部设置。
 
 ### 从源码安装（开发）
 

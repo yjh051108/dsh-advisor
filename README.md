@@ -78,7 +78,7 @@ The scoped npm package **target** is **`@yjh051108/dsh-advisor`**. The unscoped 
 
 After the registry release is available, open **Plugins → Add plugin** in DSH and enter `@yjh051108/dsh-advisor` (or a pinned `@yjh051108/dsh-advisor@<version>`), then enable **Advisor** and restart if DSH asks. Once installed as a registry dependency under its own name, DSH marks it `update: 'registry'`: **Plugins → Refresh** checks the registry for newer versions, cards show **Update available**, and the bundle page offers **Update**. DSH's updater is check-and-confirm, not a silent background auto-install; a failed update keeps or restores the installed version.
 
-Publishing is automated by the tag-triggered `.github/workflows/publish-npm.yml` workflow once `NPM_TOKEN` is configured. Local `link:` installs below are for development and cannot be updated remotely; migrating an old local link preserves the `dsh-advisor` config id and settings.
+Registry publication requires the owner to log in with publish rights and run `pnpm publish --access public --no-git-checks` (or configure equivalent CI credentials). No tag-triggered publishing workflow is included in this public repository yet. Local `link:` installs below are for development and cannot be updated remotely; migrating an old local link preserves the `dsh-advisor` config id and settings.
 
 ### Install from source (development)
 
