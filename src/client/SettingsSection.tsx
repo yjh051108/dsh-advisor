@@ -271,9 +271,13 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
             </div>
             <div className="dsh-ma-mode-control">
               {busy === 'defaultEffort' && <span className="dsh-ma-muted" role="status">{t('settings.modeSaving')}</span>}
-              {followMain || !defaultAdvisor.provider || !defaultAdvisor.model ? (
+              {catalogStatus === 'loading' || catalogStatus === 'idle' ? (
+                <span className="dsh-ma-muted" role="status" data-testid="advisor-default-effort-loading">{t('settings.defaultLoading')}</span>
+              ) : catalogStatus === 'error' ? (
+                <span className="dsh-ma-muted" role="status" data-testid="advisor-default-effort-error">{t('settings.defaultLoadFailed')}</span>
+              ) : followMain || !defaultAdvisor.provider || !defaultAdvisor.model ? (
                 <span className="dsh-ma-muted" data-testid="advisor-default-effort-inherit">{t('settings.defaultEffortFollowMain')}</span>
-              ) : defaultEfforts.length === 0 ? (
+              ) : !selectedDefaultModel || defaultEfforts.length === 0 ? (
                 <span className="dsh-ma-muted" data-testid="advisor-default-effort-none">{t('settings.defaultEffortNone')}</span>
               ) : (
                 <div className="dsh-ma-effort-options dsh-ma-default-effort-options" role="group" aria-label={t('settings.defaultEffortTitle')}>

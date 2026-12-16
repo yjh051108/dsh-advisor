@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.2 — Reasoning effort loading/error states
+
+- The default reasoning effort row in Settings now shows the model catalog's loading state while it is `idle`/`loading`, and the load-failure message on `error`, instead of briefly claiming the model has no effort levels. The “no selectable effort” note appears only for a ready catalog where the model was found without effort options.
+
 ## 1.1.1 — Default reasoning effort in Settings
 
 ### Added
