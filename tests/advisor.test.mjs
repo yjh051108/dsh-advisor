@@ -1951,3 +1951,24 @@ test('automatic backoff uses structured AUTH codes and normal authentication wor
     Date.now = realNow
   }
 })
+
+test('exhausted inline-image fallback stops even when the provider retry policy is always', async () => {
+  const info = { context: { contextWindow: 128_000 }, defaultMaxTokens: 4_096, inputModalities: ['text', 'image'] }
+  const counts = []
+  const llm = {
+    async resolveModelInfo() { return info },
+    async prepareCall() { return { retryPolicy: { mode: 'always', initialDelayMs: 1, maxDelayMs: 2, jitterRatio: 0 } } },
+    stream(options) {
+      const images = options.messages[0].content.filter(block => block.type === 'image').length
+      counts.push(images)
+      return (async function* () {
+        yield { type: 'finish', reason: { kind: 'error', failure: { code: 'IMAGE_OFFLOAD_REQUIRED', message: 'DeepSeek Messages base64 request images exceed the route budget; 1 more oldest occurrence(s) must be offloaded.', offloadImages: 1 } } }
+      })()
+    },
+  }
+  const messages = Array.from({ length: 6 }, (_, index) => { const m = user(`persistent image ${index}`); m.content.push(imageBlock(index % 2 ? 'b' : 'a', `persistent-${index}.png`)); return m })
+  const result = await runConsultation({ llm }, { sessionId: 's-image-exhausted', kind: 'tool', selection: { enabled: true, provider: 'deepseek', model: 'vision' }, messages, canAskUser: false, signal: new AbortController().signal })
+  assert.equal(result.outcome, 'provider_error')
+  assert.equal(result.failureCode, 'IMAGE_OFFLOAD_REQUIRED')
+  assert.deepEqual(counts, [6, 5, 4], 'initial attempt plus two bounded local image downgrades; always-retry does not resend the exhausted request')
+})

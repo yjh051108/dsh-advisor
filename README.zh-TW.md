@@ -64,7 +64,7 @@ node scripts/install-profile.mjs desktop
 ```bash
 npm run typecheck
 npm run build
-npm test   # 62 項測試
+npm test   # 63 項測試
 ```
 
 ## 多語言與參與

@@ -6,10 +6,10 @@
 
 - **Automatic review circuit breaker.** After a failed proactive/final consultation (transport, 550, auth, unavailable, timeout), further automatic reviews for that session+selection pause with exponential backoff: 5 min, 10 min, 20 min, capped at 30 min; auth failures pause 30 min; model-unavailable pauses 5 min. A successful review resets the failure streak. Manual `advisor` tool calls remain available, and any settings/config update clears the pause immediately.
 - **Bounded automatic retries.** Proactive/final consultations now allow at most 2 transient retries and at most 30 s of cumulative retry sleep, even when the provider policy is `always`. Auth failures are never retried. Tool consultations keep the provider retry policy. The outer consultation deadline remains 5 min; a stream that ignores AbortSignal still settles at that deadline.
-- **Chunked-image route budget recovery.** DSH's direct one-shot LLM calls bypass the agent-loop image offload hook. When an advisor request fails with `IMAGE_OFFLOAD_REQUIRED` (finish reason or thrown `LlmError`), the advisor retries locally with the oldest N inline image occurrences replaced by `[image omitted]`, or parses the drop count from provider wording. At most 2 image retries; never mutates session attachments.
+- **Chunked-image route budget recovery.** DSH's direct one-shot LLM calls bypass the agent-loop image offload hook. When an advisor request fails with `IMAGE_OFFLOAD_REQUIRED` (finish reason or thrown `LlmError`), the advisor retries locally with the oldest N inline image occurrences replaced by `[image omitted]`, or parses the drop count from provider wording. At most 2 image retries; once exhausted, the image-budget failure ends immediately and is never handed to an `always` provider retry policy. Never mutates session attachments.
 - **Occurrence-based image limiting.** `maxInlineImages` counts every occurrence in wire order, including repeated references to the same attachment object; the newest N are kept.
 - **SSE disconnect cleanup.** If the live activity stream errors and does not reconnect within 2 s, running status rows are cleared so a lost connection cannot leave a spinner counting forever; a reconnect snapshot restores a genuinely running review.
-- Regression coverage grew to 62 tests, including thrown image-budget errors, repeated attachment references, persistent transport retries, never-returning streams (timeout, live snapshot empty, host decision continues), failure backoff and settings-change reset.
+- Regression coverage grew to 63 tests, including thrown image-budget errors, repeated attachment references, persistent transport retries, never-returning streams (timeout, live snapshot empty, host decision continues), failure backoff and settings-change reset.
 
 ### Changed
 
@@ -21,7 +21,7 @@
 
 ### Verification
 
-- Typecheck/build pass; 62/62 tests pass (client bundle id assertion now checks the scoped package name).
+- Typecheck/build pass; 63/63 tests pass (client bundle id assertion now checks the scoped package name).
 - Migration tested on an isolated DSH profile: old local dependency/junction/bundles entry replaced with scoped ones, existing `id: dsh-advisor` override preserved with its settings. An isolated real DSH Web instance loaded the scoped bundle without the previous duplicate-registration error, and the advisor status/UI still ran.
 - Actual npm publication and DSH `listBundles → update: 'registry'` require npm authentication and a successful registry publish; those cannot be verified until the owner logs in and publishes.
 

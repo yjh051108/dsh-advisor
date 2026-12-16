@@ -477,11 +477,12 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
         // advisor locally with the oldest N occurrences replaced by placeholders;
         // never mutate the main session's attachments. Each step strictly lowers
         // the inline image count, so this cannot loop forever.
-        if (finish?.kind === 'error' && imageRetriesDone < MAX_IMAGE_OFFLOAD_RETRIES && transcript.content.some(block => block.type === 'image')) {
+        const failedImageBudget = finish?.kind === 'error' && (
+          finish.failure?.code === 'IMAGE_OFFLOAD_REQUIRED'
+            || /base64 request images exceed the route budget|must be offloaded/i.test(String(finish.failure?.message ?? ''))
+        )
+        if (failedImageBudget && imageRetriesDone < MAX_IMAGE_OFFLOAD_RETRIES && transcript.content.some(block => block.type === 'image')) {
           const failure = finish.failure ?? {}
-          const imageBudget = failure.code === 'IMAGE_OFFLOAD_REQUIRED'
-            || /base64 request images exceed the route budget|must be offloaded/i.test(String(failure.message ?? ''))
-          if (imageBudget) {
             const retained = transcript.content.filter(block => block.type === 'image').length
             const stated = /(\d+)\s+more oldest occurrence/i.exec(String(failure.message ?? ''))
             const requestedDrop = Number.isFinite(failure.offloadImages) && failure.offloadImages > 0
@@ -499,7 +500,6 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
                 continue
               }
             }
-          }
         }
         // Retry only transient/eligible failures, with the same provider
         // policy, providerRetryAfter support and bounded jittered backoff used
@@ -509,7 +509,7 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
           ['AUTH', 'MISSING_CREDENTIAL', 'UNAUTHORIZED', 'FORBIDDEN'].includes(String(finish.failure?.code ?? ''))
           || /authentication fails|api[ _-]?key.{0,24}(invalid|missing|expired)|invalid.{0,24}api[ _-]?key|unauthorized|\b401\b|\b403\b/i.test(String(finish.failure?.message ?? ''))
         )
-        if (retryPolicy && !authenticationFailure && (finish?.kind === 'error' || finish?.kind === 'aborted')) {
+        if (retryPolicy && !authenticationFailure && !failedImageBudget && (finish?.kind === 'error' || finish?.kind === 'aborted')) {
           const delay = retryDelayFor(retryPolicy, finish.failure, retriesDone, random)
           const automatic = kind !== 'tool'
           const automaticBudgetAllows = !automatic

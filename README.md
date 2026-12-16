@@ -12,7 +12,7 @@ An independent, open-source advisor plugin for [DeepSeek Harness](https://github
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
-[![Tests](https://img.shields.io/badge/tests-62%20passing-68764A?style=flat-square)](#build-and-test)
+[![Tests](https://img.shields.io/badge/tests-63%20passing-68764A?style=flat-square)](#build-and-test)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -126,7 +126,7 @@ When Advisor runs, the current session transcript — system prompt, messages, t
 ```bash
 npm run typecheck   # offline TypeScript check with minimal React shim
 npm run build       # rebuild lib/index.js + lib/client.js
-npm test            # 62 unit/lifecycle tests
+npm test            # 63 unit/lifecycle tests
 ```
 
 Tests cover config normalization and default/follow-main resolution, tool/proactive/final state machines, prompts and transcript escaping, timeouts/cancellation/retries, stale-advice guards, compaction/Goal boundaries, tokenizer parity and fuzzing. Build uses the workspace’s `tsdown`; the release tarball ships built output.
