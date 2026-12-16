@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.6 — Dark-theme status pill readability
+
+### Fixed
+
+- Replaced four nonexistent DSH theme variables used by the client CSS with the real design-platform names: `--dsw-alias-bg-l1/l2` → `--dsw-alias-bg-layer-1/2`, `--dsw-alias-bg-elevated` → `--dsw-alias-bg-layer-3`, and `--dsw-alias-state-warning-primary` → `--dsw-alias-state-warn-primary`. In dark mode the missing background variables fell back to opaque/translucent light colors, which produced the washed-out white status pill with poor contrast and content showing through.
+- The running/notice advisor status pill now uses the opaque elevated surface (`bg-layer-3`), primary label color for “顾问审阅”, secondary label color for the elapsed time, a stronger border and shadow. Verified in an isolated real DSH Web instance with `body[data-ds-dark-theme]` active: after the 160 ms fade-in, computed style was opaque `rgb(53, 54, 56)` background, `rgb(249, 250, 251)` primary text, border `rgba(255,255,255,0.16)`, opacity `1`; the 1440×1000 dark screenshot shows the pill clearly readable against dark content.
+
 ## 1.1.5 — Strict quarter-window output cap and multi-round cache-prefix probe
 
 ### Fixed
