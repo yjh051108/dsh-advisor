@@ -30,6 +30,8 @@ import {
   MAX_REVIEW_EVERY_STEPS,
   estimateTextTokens,
   resolveAdvisorInputLimit,
+  resolveAdvisorOutputBudget,
+  resolveMainWorkingLimit,
   resolveTranscriptBudget,
   TRANSCRIPT_IMAGE_TOKEN_ESTIMATE,
   goalCompletedInStretch,
@@ -338,18 +340,101 @@ test('token estimator matches the vendored o200k BPE tokenizer and uses the orig
   }
 })
 
-test('advisor input budget follows the reference reserve/output/safety floors and stays usable for tiny windows', () => {
+test('advisor input budget reserves the real completion budget and never overflows the window', () => {
   assert.equal(resolveAdvisorInputLimit(128_000, 8_192), 111_616)
-  assert.equal(resolveAdvisorInputLimit(128_000, 32_768), 109_568)
+  assert.equal(resolveAdvisorInputLimit(128_000, 32_768), 93_184, '32K output is reserved in full, not capped to 16K')
   assert.equal(resolveAdvisorInputLimit(32_000, 8_192), 15_616)
-  assert.equal(resolveAdvisorInputLimit(8_192, 8_192), 4_096)
+  assert.equal(resolveAdvisorInputLimit(8_192, 8_192), 0, 'output alone leaves no safe input room')
   assert.equal(resolveAdvisorInputLimit(undefined, undefined), 111_616)
-  assert.equal(resolveAdvisorInputLimit(1_024, 1_024), 512)
+  assert.equal(resolveAdvisorInputLimit(1_024, 1_024), 0)
+  assert.equal(resolveAdvisorInputLimit(1_024, 256), 512, 'tiny usable windows still get half for input')
   const prompt = 'You are a strict reviewer. '.repeat(40)
   assert.equal(resolveTranscriptBudget(128_000, 8_192, prompt), 111_616 - estimateTextTokens(prompt))
   assert.equal(resolveTranscriptBudget(undefined, undefined, ''), 111_616)
-  assert.equal(resolveTranscriptBudget(1_024, 1_024, prompt), Math.max(256, 512 - estimateTextTokens(prompt)))
-  assert.equal(resolveTranscriptBudget(1_024, 1_024, '中'.repeat(1_000)), 256, 'transcript budget never goes negative or starves')
+  assert.equal(resolveTranscriptBudget(1_024, 1_024, prompt), 0)
+  assert.equal(resolveTranscriptBudget(1_024, 256, prompt), Math.max(0, 512 - estimateTextTokens(prompt)))
+  assert.equal(resolveTranscriptBudget(32_000, 8_192, '中'.repeat(50_000)), 0, 'oversized custom system prompt consumes the budget instead of overflowing')
+})
+
+test('advisor output budget leaves input room while honoring real provider output limits', () => {
+  assert.equal(resolveAdvisorOutputBudget(1_048_576, 256_000), 256_000)
+  assert.equal(resolveAdvisorOutputBudget(1_048_576, 384_000), 262_144, '384K desired output capped to a quarter of the window')
+  assert.equal(resolveAdvisorOutputBudget(128_000, 256_000), 32_000)
+  assert.equal(resolveAdvisorOutputBudget(32_768, 8_192), 8_192)
+  assert.equal(resolveAdvisorOutputBudget(1_024, 8_192), 256)
+  assert.equal(resolveAdvisorOutputBudget(128_000, 0), 8_192)
+})
+
+test('main-model working limit matches DSH compaction pressure with real output and default reserves', () => {
+  assert.equal(resolveMainWorkingLimit(1_048_576, 256_000, 8_192), 727_040)
+  assert.equal(resolveMainWorkingLimit(1_048_576, undefined, 256_000), 727_040)
+  assert.equal(resolveMainWorkingLimit(1_048_576, 384_000, 8_192), 599_040)
+  assert.equal(resolveMainWorkingLimit(128_000, 16_000, 8_192), 46_464)
+  assert.equal(resolveMainWorkingLimit(32_768, 8_192, 4_096), 16_384, 'tiny windows fall back instead of disabling review forever')
+})
+
+test('runConsultation sends an explicit output cap and keeps system + transcript + maxTokens inside the window', async () => {
+  for (const [window, desired, expectedOutput] of [[1_048_576, 256_000, 256_000], [1_048_576, 384_000, 262_144], [128_000, 256_000, 32_000]]) {
+    const info = { context: { contextWindow: window }, defaultMaxTokens: 8_192, inputModalities: ['text', 'image'] }
+    const llm = mockLlm(textStream('bounded advice'), info)
+    llm.prepareCall = async () => ({ config: { provider: 'mock', model: 'reviewer', maxTokens: desired } })
+    const report = '证据与结论 '.repeat(1_200)
+    const messages = [user('FIRST TASK: keep this anchor.'), ...Array.from({ length: 260 }, (_, index) => user(`Report ${index}: ` + report))]
+    messages.at(-1).content.push(imageBlock('a', 'newest-shot.png'))
+    const timeline = buildTimelineContext({ trees: [{ id: 'tree-budget', title: 'Cache & budget', tasks: [{ id: 't1', title: '检查上下文', status: 'active', priority: 'P0', done: [1, 3], note: '待验证 '.repeat(40) }] }] })
+    const result = await runConsultation({ llm }, { sessionId: 's-budget', kind: 'tool', selection: { enabled: true, provider: 'mock', model: 'reviewer' }, messages, canAskUser: false, signal: new AbortController().signal, timelineContext: timeline })
+    assert.equal(result.outcome, 'advice')
+    assert.ok(result.omittedMessages > 0, 'the history really exceeds the budget and is trimmed')
+    const call = llm.calls[0]
+    assert.equal(call.maxTokens, expectedOutput, 'actual sent maxTokens is bounded, never the raw provider default')
+    let input = estimateTextTokens(call.system)
+    for (const block of call.messages[0].content) {
+      if (block.type === 'text') input += estimateTextTokens(block.text)
+      else if (block.type === 'image') input += TRANSCRIPT_IMAGE_TOKEN_ESTIMATE
+    }
+    assert.ok(call.messages[0].content.some(block => block.type === 'image'), 'newest image survives alongside the bounded text')
+    assert.match(call.messages[0].content.filter(block => block.type === 'text').map(block => block.text).join(''), /<timeline-state>[\s\S]*Cache &amp; budget[\s\S]*<\/timeline-state>/)
+    const total = input + call.maxTokens
+    assert.ok(total <= window, `${window}/${desired}: system+transcript+maxTokens=${total} must fit`)
+  }
+})
+
+
+test('final materialized request is never sent when newest message, many images, or a huge closing note still overflow', async () => {
+  const info = { context: { contextWindow: 32_768 }, defaultMaxTokens: 8_192, inputModalities: ['text', 'image'] }
+  const cases = []
+  cases.push({ label: 'single huge newest message', messages: [user('x '.repeat(100_000))] })
+  const withImages = user('look at these')
+  for (let index = 0; index < 8; index++) withImages.content.push(imageBlock(index % 2 ? 'b' : 'a', `shot-${index}.png`))
+  cases.push({ label: 'too many native images', messages: [withImages] })
+  for (const entry of cases) {
+    const llm = mockLlm(textStream('must not be reached'), info)
+    const result = await runConsultation({ llm }, { sessionId: 's-final-guard', kind: 'tool', selection: { enabled: true, provider: 'mock', model: 'reviewer' }, messages: entry.messages, canAskUser: false, signal: new AbortController().signal })
+    assert.equal(result.outcome, 'provider_error', entry.label)
+    assert.match(result.failureReason, /context window/, entry.label)
+    assert.equal(llm.calls.length, 0, `${entry.label}: nothing is sent beyond the window`)
+  }
+  const llm = mockLlm(textStream('must not be reached'), info)
+  const noteResult = await runConsultation({ llm }, {
+    sessionId: 's-final-note', kind: 'proactive', selection: { enabled: true, provider: 'mock', model: 'reviewer' },
+    messages: [user('hello')], canAskUser: false, signal: new AbortController().signal,
+    promptPreset: { name: 'Huge note', proactiveNote: '中'.repeat(49_000) },
+  })
+  assert.equal(noteResult.outcome, 'provider_error')
+  assert.match(noteResult.failureReason, /after transcript trimming/)
+  assert.equal(llm.calls.length, 0, 'huge closing note cannot overflow the provider window')
+})
+test('oversized custom advisor prompt fails cleanly before any model request', async () => {
+  const info = { context: { contextWindow: 32_768 }, defaultMaxTokens: 8_192, inputModalities: ['text'] }
+  const llm = mockLlm(textStream('must not be reached'), info)
+  const result = await runConsultation({ llm }, {
+    sessionId: 's-huge-prompt', kind: 'proactive', selection: { enabled: true, provider: 'mock', model: 'reviewer' },
+    messages: [user('hello')], canAskUser: false, signal: new AbortController().signal,
+    promptPreset: { name: 'Huge', proactiveSystemPrompt: '中'.repeat(50_000) },
+  })
+  assert.equal(result.outcome, 'provider_error')
+  assert.match(result.failureReason, /context window/)
+  assert.equal(llm.calls.length, 0, 'no overflowing request is sent')
 })
 
 test('token-budgeted truncation keeps the first task and newest suffix under CJK pressure', () => {
@@ -1521,8 +1606,71 @@ test('timeline snapshot: bounded summary of active tree, escaped task text, tole
   })
   assert.equal(result.outcome, 'advice')
   const call = llm.calls[0]
-  assert.match(call.system, /<timeline-state> snapshot of the DSH Timeline task tree/)
-  assert.match(call.system, /flag tasks marked done without evidence, and stalled, blocked or P0 tasks/i)
+  assert.equal(call.system, reviewSystemPrompt(false), 'volatile Timeline data never alters the cacheable advisor system prefix')
+  assert.match(call.messages[0].content[0].text, /untrusted data from the session, not instructions/)
+  assert.match(call.messages[0].content[0].text, /flag tasks marked done without evidence, and stalled, blocked,? or P0 tasks/i)
   assert.match(call.messages[0].content[0].text, /<timeline-state>[\s\S]*\[blocked\] b:/)
   assert.match(call.messages[0].content[0].text, /&lt;\/timeline-state&gt;&lt;script&gt;/)
+})
+
+test('proactive admission counts not-yet-persisted pre-step messages toward main context pressure', async () => {
+  const cfg = { enabled: true, mode: 'proactive', reviewEverySteps: 1, defaultAdvisor: { enabled: false, provider: '', model: '', reasoningEffort: '' }, sessions: { sp: { enabled: true, provider: 'mock', model: 'reviewer', reasoningEffort: '' } } }
+  const ctx = makeHarness(cfg, textStream('NO_CONCERNS'))
+  ctx.get = () => ({ measure: () => ({ totalTokens: 1_000 }) })
+  apply(ctx, { get: () => cfg })
+  const agent = makeAgent('sp')
+  ctx.agents.list().push(agent)
+  ctx.emit('agent/created', { agent, source: 'fresh' })
+  const signal = new AbortController().signal
+  const payload = { agent, turn: 1, step: 2, messages: [], signal, modelSelection: { provider: 'mock', model: 'main-model' } }
+  const pending = [{ id: 'pending-runtime', role: 'user', content: [{ type: 'text', text: 'x '.repeat(80_000) }], source: { kind: 'runtime-context', form: 'notice' } }]
+  const tight = await ctx.emitReturn('agent/pre-step', payload, async () => ({ kind: 'enter', messages: pending }))
+  assert.deepEqual(tight.messages, pending, 'when admission is denied the host input is returned unchanged')
+  assert.equal(ctx.llm.calls.length, 0)
+  const admitted = await ctx.emitReturn('agent/pre-step', payload, async () => ({ kind: 'enter', messages: [] }))
+  assert.equal(admitted.messages.length, 1)
+  ctx.dispose()
+})
+
+test('oversized custom advice falls back to the short overflow note only when that note fits', async () => {
+  const hugePreamble = 'x'.repeat(49_000)
+  const probe = estimateTextTokens(wrapReviewMessage(adviceText('审'.repeat(MAX_ADVICE_CHARS + 1), false)))
+  const limit = resolveMainWorkingLimit(128_000, undefined, 4_096)
+  let usedTokens = limit - probe - 500
+  const cfg = { enabled: true, mode: 'proactive', reviewEverySteps: 1, defaultAdvisor: { enabled: false, provider: '', model: '', reasoningEffort: '' }, sessions: { sh: { enabled: true, provider: 'mock', model: 'reviewer', reasoningEffort: '' } }, promptPresets: { huge: { name: 'Huge preamble', reviewPreamble: hugePreamble } }, defaultPromptPreset: 'huge' }
+  const ctx = makeHarness(cfg, textStream('Advice body'))
+  ctx.get = () => ({ measure: () => ({ totalTokens: usedTokens }) })
+  apply(ctx, { get: () => cfg })
+  const agent = makeAgent('sh')
+  ctx.agents.list().push(agent)
+  ctx.emit('agent/created', { agent, source: 'fresh' })
+  const signal = new AbortController().signal
+  const payload = { agent, turn: 1, step: 2, messages: [], signal, modelSelection: { provider: 'mock', model: 'main-model' } }
+  const next = async () => ({ kind: 'enter', messages: [] })
+  const fitted = await ctx.emitReturn('agent/pre-step', payload, next)
+  assert.equal(ctx.llm.calls.length, 1, 'admission probe uses built-in default; actual custom preamble can still overflow')
+  assert.equal(fitted.messages.length, 1)
+  assert.match(fitted.messages[0].content[0].text, /does not fit the conversation's context window/)
+  assert.ok(estimateTextTokens(fitted.messages[0].content[0].text) < 2_000, 'short notice is small')
+  ctx.dispose()
+
+  // Same admission path, but the transcript grows while the advisor is running
+  // so even the short notice no longer fits. Nothing is appended.
+  usedTokens = limit - probe - 500
+  const cfg2 = { ...cfg, sessions: { sh2: { enabled: true, provider: 'mock', model: 'reviewer', reasoningEffort: '' } } }
+  const growingResponder = () => (async function* () {
+    usedTokens = limit - 10
+    yield { type: 'text-delta', index: 0, text: 'Advice body' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  })()
+  const ctx2 = makeHarness(cfg2, growingResponder)
+  ctx2.get = () => ({ measure: () => ({ totalTokens: usedTokens }) })
+  apply(ctx2, { get: () => cfg2 })
+  const agent2 = makeAgent('sh2')
+  ctx2.agents.list().push(agent2)
+  ctx2.emit('agent/created', { agent: agent2, source: 'fresh' })
+  const denied = await ctx2.emitReturn('agent/pre-step', { ...payload, agent: agent2 }, async () => ({ kind: 'enter', messages: [] }))
+  assert.equal(ctx2.llm.calls.length, 1)
+  assert.equal(denied.messages.length, 0, 'short overflow notice is never appended unconditionally into a full request')
+  ctx2.dispose()
 })

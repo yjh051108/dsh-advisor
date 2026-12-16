@@ -12,7 +12,7 @@ An independent, open-source advisor plugin for [DeepSeek Harness](https://github
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
-[![Tests](https://img.shields.io/badge/tests-46%20passing-68764A?style=flat-square)](#build-and-test)
+[![Tests](https://img.shields.io/badge/tests-53%20passing-68764A?style=flat-square)](#build-and-test)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -82,7 +82,7 @@ The installer backs up the profile `package.json`, links this folder into the pr
 
 **Uninstall / rollback:** `node scripts/install-profile.mjs --uninstall desktop`, or restore the timestamped backup and restart. Runtime settings live under `id: dsh-advisor` in the profile config; a leftover entry is inert.
 
-A release tarball (`dsh-advisor-1.1.2.tgz`) is attached to [Releases](https://github.com/yjh051108/dsh-advisor/releases) for packagers and manual installs.
+A release tarball (`dsh-advisor-1.1.3.tgz`) is attached to [Releases](https://github.com/yjh051108/dsh-advisor/releases) for packagers and manual installs.
 
 ## Use it
 
@@ -116,7 +116,7 @@ When Advisor runs, the current session transcript — system prompt, messages, t
 ```bash
 npm run typecheck   # offline TypeScript check with minimal React shim
 npm run build       # rebuild lib/index.js + lib/client.js
-npm test            # 46 unit/lifecycle tests
+npm test            # 53 unit/lifecycle tests
 ```
 
 Tests cover config normalization and default/follow-main resolution, tool/proactive/final state machines, prompts and transcript escaping, timeouts/cancellation/retries, stale-advice guards, compaction/Goal boundaries, tokenizer parity and fuzzing. Build uses the workspace’s `tsdown`; the release tarball ships built output.

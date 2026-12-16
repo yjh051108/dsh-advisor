@@ -26,6 +26,8 @@ export const DEFAULT_CONTEXT_WINDOW = 128_000
 export const DEFAULT_MAX_OUTPUT_TOKENS = 8_192
 export const TRANSCRIPT_IMAGE_TOKEN_ESTIMATE = 4_800
 export const MIN_TRANSCRIPT_BUDGET_TOKENS = 256
+export const MAIN_COMPACTION_THRESHOLD_RATIO = 0.8
+export const MAIN_COMPACTION_HEADROOM_TOKENS = 65_536
 
 const MAX_EXACT_TOKENIZER_CHARS = 4_096
 const MAX_EXACT_SYMBOL_RUN_CHARS = 256
@@ -181,25 +183,66 @@ function positive(value: unknown): number {
 }
 
 /**
- * Provider hard input limit, following the reference resolveCompactionTokenBudget:
- * providerInputLimit = max(1, min(floor(ctx * 0.95), ctx - 16384,
- *                                  ctx - min(maxOutput, 16384) - 2048)).
- * the reference's fixed reserve exceeds tiny windows, so for windows where that
- * formula yields less than 256 tokens we reserve at most half the window
- * instead; this keeps small-context adapters usable while the system prompt
- * and 256-token transcript floor remain explicit.
+ * Provider hard input limit for one request: messages plus the request's
+ * maximum output must fit the context window. The output reservation is NOT
+ * capped at 16K here: a model or prepared call may legitimately reserve a much
+ * larger completion budget, and ignoring it would overfill the window.
+ * Fixed 16K reserve / 2K safety floors still apply, and for tiny windows where
+ * the formula yields less than 256 input tokens we reserve at most half the
+ * window so small-context adapters stay usable.
  */
 export function resolveAdvisorInputLimit(contextWindow: unknown, configuredMaxOutputTokens: unknown): number {
   const window = positive(contextWindow) || DEFAULT_CONTEXT_WINDOW
   const configuredOutput = positive(configuredMaxOutputTokens) || DEFAULT_MAX_OUTPUT_TOKENS
-  const effectiveOutput = Math.min(configuredOutput, CONTEXT_RESERVE_TOKENS)
+  // Never reserve more output than the window itself; a nonsensical value
+  // should shrink the input budget to its floor, not produce a negative limit.
+  const effectiveOutput = Math.min(configuredOutput, window)
+  const hardCapacity = window - effectiveOutput - CONTEXT_SAFETY_MARGIN_TOKENS
   const original = Math.min(
     Math.floor(window * CONTEXT_INPUT_RATIO),
     window - CONTEXT_RESERVE_TOKENS,
-    window - effectiveOutput - CONTEXT_SAFETY_MARGIN_TOKENS,
+    hardCapacity,
   )
   if (original >= MIN_TRANSCRIPT_BUDGET_TOKENS) return Math.floor(original)
-  return Math.max(MIN_TRANSCRIPT_BUDGET_TOKENS, Math.floor(window / 2))
+  const half = Math.floor(window / 2)
+  // Fixed reserves can exceed a tiny window. Reserve at most half for input,
+  // but never pretend input fits when the requested output itself leaves less
+  // than half a window for messages.
+  if (effectiveOutput > half) return Math.max(0, Math.min(half, hardCapacity))
+  return Math.max(Math.min(MIN_TRANSCRIPT_BUDGET_TOKENS, half), half)
+}
+
+/**
+ * Completion budget for one advisor request. The advisor's own answer is small,
+ * so reserve no more than a quarter of the window for output; this keeps long
+ * high-reasoning completions possible while leaving input room. The returned
+ * value is sent explicitly as maxTokens so the actual request matches the
+ * transcript budget computed from it.
+ */
+export function resolveAdvisorOutputBudget(contextWindow: unknown, desiredOutputTokens: unknown): number {
+  const window = positive(contextWindow) || DEFAULT_CONTEXT_WINDOW
+  const desired = positive(desiredOutputTokens) || DEFAULT_MAX_OUTPUT_TOKENS
+  const quarterCap = window <= CONTEXT_RESERVE_TOKENS * 2
+    ? Math.max(1, Math.floor(window / 4))
+    : Math.max(CONTEXT_RESERVE_TOKENS, Math.floor(window / 4))
+  return Math.max(1, Math.min(desired, quarterCap))
+}
+
+/**
+ * Working input ceiling for the main model before DSH's automatic pressure
+ * compaction. DSH defaults to min(0.8 * window, window - reservedCompletion - 65,536).
+ * The request's effective maxTokens (not a capped 16K guess) is the reserved
+ * completion amount. For windows so small that the fixed headroom leaves no
+ * usable room, fall back to the plain input limit instead of disabling advisor
+ * reviews forever.
+ */
+export function resolveMainWorkingLimit(contextWindow: unknown, requestMaxTokens?: unknown, defaultMaxTokens?: unknown): number {
+  const window = positive(contextWindow) || DEFAULT_CONTEXT_WINDOW
+  const reserved = positive(requestMaxTokens) || positive(defaultMaxTokens) || 0
+  const pressureBudget = window - reserved - MAIN_COMPACTION_HEADROOM_TOKENS
+  const threshold = Math.floor(Math.min(window * MAIN_COMPACTION_THRESHOLD_RATIO, pressureBudget))
+  if (threshold >= MIN_TRANSCRIPT_BUDGET_TOKENS) return threshold
+  return Math.max(0, Math.floor(resolveAdvisorInputLimit(window, reserved || undefined)))
 }
 
 /** Tokens left for the quoted transcript after reserving the advisor's own system prompt. */
@@ -209,5 +252,8 @@ export function resolveTranscriptBudget(
   advisorSystemPrompt: string,
 ): number {
   const inputLimit = resolveAdvisorInputLimit(contextWindow, configuredMaxOutputTokens)
-  return Math.max(MIN_TRANSCRIPT_BUDGET_TOKENS, inputLimit - estimateTextTokens(advisorSystemPrompt))
+  if (inputLimit <= 0) return 0
+  // No floor beyond what actually remains: an enormous custom system prompt
+  // must consume the input budget rather than silently overflowing the window.
+  return Math.max(0, inputLimit - estimateTextTokens(advisorSystemPrompt))
 }

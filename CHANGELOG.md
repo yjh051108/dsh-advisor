@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.3 — Context budget hardening for advisor and main-model admission
+
+### Fixed
+
+- **Advisor request could exceed its own model window.** Transcript budgeting reserved a capped 16K output, while the prepared provider call could carry a much larger `maxTokens` (DSH's deepseek-flash envelope uses 256,000; cangwu uses 384,000). The budget now reads the prepared config, computes an explicit bounded output allowance (at most a quarter of the window, never above the provider value), sends that as `maxTokens`, and measures the advisor system prompt as sent.
+- **Final-request guard.** `serializeTranscript` intentionally keeps the newest message even if it alone exceeds budget. Before streaming, the advisor now rechecks all materialized text and image blocks plus its system prompt and explicit output allowance against the input limit. Oversized newest messages, many images, huge closing notes or oversized custom system prompts fail cleanly without sending an overflowing request.
+- **Main-model admission aligns with DSH automatic compaction pressure.** `mainHeadroom()` now uses the live request envelope's actual `maxTokens` when available and reserves DSH's default pressure headroom, instead of assuming a 16K output. It also counts messages returned by the downstream pre-step that are not yet persisted. Tiny windows fall back to the plain hard input limit instead of disabling advisor reviews forever.
+- **Overflow notice is conditional.** When full advice does not fit, the short "advice does not fit" notice is appended only if that notice itself fits; it is never injected unconditionally into a full request. If admission is denied, the host's pending messages are returned unchanged.
+- **Cache-stable system prefix.** The Timeline snapshot's review instructions moved out of the dynamic system prompt into the transcript-tail snapshot. The advisor system prompt is now byte-stable for a given preset/model across Timeline changes. A mock probe confirms normal append-only consultations keep the system prompt and transcript up to the closing frame identical; under heavy trimming the shared prefix is the opening + task head + omission marker, after which the moving tail is not cache-reusable. Actual provider cache-hit rate must be read from advisor `result.usage`; mock probes return no usage and do not prove a hit rate.
+
+### Verification
+
+- Typecheck/build pass; **53/53** tests pass. Added regressions for real-output budgets, final request totals with huge history/images/Timeline/huge custom prompts, pending-message admission, short-notice fit, and already-large maxTokens.
+- Host auto-compaction failures were not reproduced in local session logs (six compactions completed with `error: null`). These changes harden the plugin's own budget math; they are not evidence of fixing an observed host compaction defect.
+
 ## 1.1.2 — Reasoning effort loading/error states
 
 - The default reasoning effort row in Settings now shows the model catalog's loading state while it is `idle`/`loading`, and the load-failure message on `error`, instead of briefly claiming the model has no effort levels. The “no selectable effort” note appears only for a ready catalog where the model was found without effort options.

@@ -64,7 +64,7 @@ node scripts/install-profile.mjs desktop
 ```bash
 npm run typecheck
 npm run build
-npm test   # 46 テスト
+npm test   # 53 テスト
 ```
 
 ## 翻訳・コントリビューション

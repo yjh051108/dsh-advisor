@@ -21,7 +21,7 @@ import {
 import { AdvisorActivityHub, ADVISOR_ACTIVITY_PATH } from './activity.ts'
 import { goalCompletedInStretch } from './goal.ts'
 import { readTimelineContext, buildTimelineContext } from './timeline-context.ts'
-import { estimateTextTokens, resolveAdvisorInputLimit, TRANSCRIPT_IMAGE_TOKEN_ESTIMATE } from './budget.ts'
+import { estimateTextTokens, resolveAdvisorInputLimit, resolveMainWorkingLimit, TRANSCRIPT_IMAGE_TOKEN_ESTIMATE } from './budget.ts'
 import {
   activeBinding,
   Config,
@@ -72,6 +72,8 @@ export { ADVISOR_CALL_TIMEOUT_MS, ADVISOR_LIMIT_HINT_MS, MAX_ADVICE_CHARS, ADVIC
 export {
   estimateTextTokens,
   resolveAdvisorInputLimit,
+  resolveAdvisorOutputBudget,
+  resolveMainWorkingLimit,
   resolveTranscriptBudget,
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
@@ -272,12 +274,28 @@ export function apply(ctx: any, configInput?: unknown): void {
   const probeMessageTokens = (final: boolean): number =>
     estimateTextTokens(wrapReviewMessage(adviceText('审'.repeat(MAX_ADVICE_CHARS + 1), final)))
 
+  const pendingMessageTokens = (messages: unknown): number => {
+    if (!Array.isArray(messages)) return 0
+    let total = 0
+    for (const message of messages as any[]) {
+      if (!message || typeof message !== 'object') continue
+      const content = Array.isArray(message.content) ? message.content : []
+      for (const block of content) {
+        if (block?.type === 'text' && typeof block.text === 'string') total += estimateTextTokens(block.text)
+        else if (block?.type === 'image') total += TRANSCRIPT_IMAGE_TOKEN_ESTIMATE
+      }
+      total += 4
+    }
+    return total
+  }
+
   /** Current main-request token pressure from DSH's token meter, or a conservative local fallback. */
-  const mainUsedTokens = (agent: HostAgent): number | undefined => {
+  const mainUsedTokens = (agent: HostAgent, pendingMessages?: unknown): number | undefined => {
+    const pending = pendingMessageTokens(pendingMessages)
     try {
       const meter = typeof ctx.get === 'function' ? ctx.get('tokenMeter') : undefined
       const measured = meter?.measure?.(agent.session)
-      if (typeof measured?.totalTokens === 'number' && Number.isFinite(measured.totalTokens) && measured.totalTokens >= 0) return measured.totalTokens
+      if (typeof measured?.totalTokens === 'number' && Number.isFinite(measured.totalTokens) && measured.totalTokens >= 0) return measured.totalTokens + pending
     } catch { /* optional service unavailable */ }
     try {
       let total = MAIN_TOOL_ESTIMATE_RESERVE
@@ -288,7 +306,7 @@ export function apply(ctx: any, configInput?: unknown): void {
         }
         total += 4
       }
-      return total
+      return total + pending
     } catch {
       return undefined
     }
@@ -301,7 +319,7 @@ export function apply(ctx: any, configInput?: unknown): void {
    * same provider hard-input limit as a conservative equivalent. If the main
    * model cannot be resolved we allow the review (do not silently disable it).
    */
-  const mainHeadroom = async (agent: HostAgent, state: SessionRuntimeState, signal?: AbortSignal): Promise<number | undefined> => {
+  const mainHeadroom = async (agent: HostAgent, state: SessionRuntimeState, signal?: AbortSignal, pendingMessages?: unknown): Promise<number | undefined> => {
     const selection = state.mainSelection
     if (!selection || typeof ctx.llm?.resolveModelInfo !== 'function') return undefined
     let info: any
@@ -313,20 +331,30 @@ export function apply(ctx: any, configInput?: unknown): void {
     if (signal?.aborted) return undefined
     const window = info?.context?.contextWindow
     if (typeof window !== 'number' || !Number.isFinite(window) || window <= 0) return undefined
-    const used = mainUsedTokens(agent)
+    const used = mainUsedTokens(agent, pendingMessages)
     if (used === undefined) return undefined
-    const limit = resolveAdvisorInputLimit(window, info?.defaultMaxTokens)
+    // DSH reserves the main request's real maxTokens (envelope override wins)
+    // and compacts at its pressure threshold. Using a capped 16K output guess
+    // here overestimated headroom and could inject advice into a nearly full
+    // request. Prefer the live request envelope when the host exposes it.
+    let requestMaxTokens: unknown
+    try {
+      const session: any = agent.session
+      const header = typeof session.requestHeader === 'function' ? session.requestHeader() : undefined
+      requestMaxTokens = header?.config?.maxTokens
+    } catch { /* fall back to adapter default */ }
+    const limit = resolveMainWorkingLimit(window, requestMaxTokens, info?.defaultMaxTokens)
     return limit - used
   }
 
-  const reviewAdmitted = async (agent: HostAgent, state: SessionRuntimeState, final: boolean, signal?: AbortSignal): Promise<boolean> => {
-    const headroom = await mainHeadroom(agent, state, signal)
+  const reviewAdmitted = async (agent: HostAgent, state: SessionRuntimeState, final: boolean, signal?: AbortSignal, pendingMessages?: unknown): Promise<boolean> => {
+    const headroom = await mainHeadroom(agent, state, signal, pendingMessages)
     if (headroom === undefined) return true
     return headroom >= probeMessageTokens(final) + ADMISSION_SAFETY_TOKENS
   }
 
-  const reviewMessageFits = async (agent: HostAgent, state: SessionRuntimeState, message: AdvisorContextMessage, signal?: AbortSignal): Promise<boolean> => {
-    const headroom = await mainHeadroom(agent, state, signal)
+  const reviewMessageFits = async (agent: HostAgent, state: SessionRuntimeState, message: AdvisorContextMessage, signal?: AbortSignal, pendingMessages?: unknown): Promise<boolean> => {
+    const headroom = await mainHeadroom(agent, state, signal, pendingMessages)
     if (headroom === undefined) return true
     return headroom >= estimateTextTokens(message.content[0].text) + ADMISSION_SAFETY_TOKENS
   }
@@ -488,7 +516,8 @@ export function apply(ctx: any, configInput?: unknown): void {
     if (goalCompletedInStretch(agent.session.deriveMessages())) return decision
     const compactionDue = compactionCandidate && lastVisibleIsToolResult(agent)
     if (!intervalDue && !compactionDue) return decision
-    if (!(await reviewAdmitted(agent, state, false, payload.signal)) || payload.signal?.aborted) return decision
+    const pendingMessages = decision?.messages
+    if (!(await reviewAdmitted(agent, state, false, payload.signal, pendingMessages)) || payload.signal?.aborted) return decision
 
     // Restart the interval (and consume a compaction opportunity) even when
     // this consultation fails: no retry on every following step.
@@ -515,8 +544,11 @@ export function apply(ctx: any, configInput?: unknown): void {
       summary = compactSummary(result, 'proactive')
     }
     const message = createAdvisorContextMessage(text, summary)
-    if (!(await reviewMessageFits(agent, state, message, payload.signal)) || payload.signal?.aborted) {
+    if (!(await reviewMessageFits(agent, state, message, payload.signal, pendingMessages)) || payload.signal?.aborted) {
       const shortMessage = createAdvisorContextMessage(wrapReviewMessage(ADVICE_OVERFLOW_NOTE), ADVICE_OVERFLOW_SUMMARY)
+      // Even the short overflow notice must fit the working budget; never
+      // append it unconditionally into a full main request.
+      if (!(await reviewMessageFits(agent, state, shortMessage, payload.signal, pendingMessages)) || payload.signal?.aborted) return decision
       return { ...decision, messages: [...decision.messages, shortMessage] }
     }
     return { ...decision, messages: [...decision.messages, message] }

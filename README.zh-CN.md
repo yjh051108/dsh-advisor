@@ -14,7 +14,7 @@
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
-![Tests](https://img.shields.io/badge/tests-46%20passing-68764A?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-53%20passing-68764A?style=flat-square)
 
 [English](README.md) · **简体中文** · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -84,7 +84,7 @@ node scripts/install-profile.mjs desktop   # 目标 profile，DSH_HOME 默认 ~/
 
 **卸载 / 回滚：** `node scripts/install-profile.mjs --uninstall desktop`，或恢复带时间戳的备份后重启。运行时设置保存在 profile 配置的 `id: dsh-advisor` 下，残留项不会生效。
 
-[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.1.2.tgz` 发布包，方便手动安装或再打包。
+[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.1.3.tgz` 发布包，方便手动安装或再打包。
 
 ## 使用
 
@@ -118,7 +118,7 @@ node scripts/install-profile.mjs desktop   # 目标 profile，DSH_HOME 默认 ~/
 ```bash
 npm run typecheck   # 离线类型检查（最小 React 类型 shim）
 npm run build       # 重建 lib/index.js + lib/client.js
-npm test            # 46 项单元/生命周期测试
+npm test            # 53 项单元/生命周期测试
 ```
 
 覆盖配置归一化与默认/跟随主模型解析、tool/proactive/final 状态机、提示词与转录转义、超时/取消/重试、过期建议防护、压缩与 Goal 边界、分词一致性与随机模糊测试。构建使用工作区里的 `tsdown`；发布包自带构建产物。
