@@ -84,7 +84,7 @@ node scripts/install-profile.mjs desktop   # 目标 profile，DSH_HOME 默认 ~/
 
 **卸载 / 回滚：** `node scripts/install-profile.mjs --uninstall desktop`，或恢复带时间戳的备份后重启。运行时设置保存在 profile 配置的 `id: dsh-advisor` 下，残留项不会生效。
 
-[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.1.3.tgz` 发布包，方便手动安装或再打包。
+[Releases](https://github.com/yjh051108/dsh-advisor/releases) 附有 `dsh-advisor-1.1.4.tgz` 发布包，方便手动安装或再打包。
 
 ## 使用
 

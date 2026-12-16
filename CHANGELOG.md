@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.4 — Package allow-list and accurate budget diagnostics
+
+- Release packaging now names the five public docs files explicitly instead of shipping the whole `docs/` directory. This prevents untracked local maintainer files (`docs/adr/`, `docs/agents/`, the local video playbook) from entering the published tarball.
+- The final advisor budget error now reports the real numbers (materialized input tokens, allowed input budget, reserved output, model window) and says the request exceeded the **safe input budget**, not that it necessarily exceeded the whole window.
+
 ## 1.1.3 — Context budget hardening for advisor and main-model admission
 
 ### Fixed

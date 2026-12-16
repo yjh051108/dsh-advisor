@@ -411,7 +411,7 @@ test('final materialized request is never sent when newest message, many images,
     const llm = mockLlm(textStream('must not be reached'), info)
     const result = await runConsultation({ llm }, { sessionId: 's-final-guard', kind: 'tool', selection: { enabled: true, provider: 'mock', model: 'reviewer' }, messages: entry.messages, canAskUser: false, signal: new AbortController().signal })
     assert.equal(result.outcome, 'provider_error', entry.label)
-    assert.match(result.failureReason, /context window/, entry.label)
+    assert.match(result.failureReason, /safe input budget/, entry.label)
     assert.equal(llm.calls.length, 0, `${entry.label}: nothing is sent beyond the window`)
   }
   const llm = mockLlm(textStream('must not be reached'), info)

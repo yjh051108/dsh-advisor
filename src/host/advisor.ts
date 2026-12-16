@@ -411,11 +411,11 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
         else if (block.type === 'image') finalInputTokens += TRANSCRIPT_IMAGE_TOKEN_ESTIMATE
       }
       if (finalInputTokens > inputLimit) {
-        const message = `The advisor request still exceeds the selected model's context window after trimming (${finalInputTokens} input tokens + ${outputBudget} max output tokens > ${info?.context?.contextWindow ?? 'unknown'} window). Send a smaller newest message or choose a model with a larger context window.`
+        const message = `The advisor request does not fit the model's safe input budget even after transcript trimming (input ${finalInputTokens} tokens; allowed input ${inputLimit}; reserved output ${outputBudget}; model window ${info?.context?.contextWindow ?? 'unknown'}). Send a smaller newest message, lower the output allowance, or choose a model with a larger context window.`
         const base = baseResult(request, startedAt, now)
         return {
           ...base, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message,
-          failureReason: 'advisor request exceeds model context window after transcript trimming',
+          failureReason: 'advisor request exceeds safe input budget after transcript trimming',
         }
       }
 
