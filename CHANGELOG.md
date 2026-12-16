@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.1 — Default reasoning effort in Settings
+
+### Added
+
+- **Default advisor reasoning effort in plugin settings.** Settings → Advisor now shows a “Default reasoning effort” row next to the default advisor model, with one selectable option per effort declared by the chosen model's catalog entry (for example low / medium / high). Clicking an option saves `defaultAdvisor.reasoningEffort`; new sessions and sessions without their own advisor override use it. When the default follows the main model, the row shows “Follows the main model” and inherits its effort; models without selectable effort levels show a clear note.
+
+### Verification
+
+- Typecheck and build pass; 46 deterministic tests pass. The settings control is built into `lib/client.js`; live browser confirmation requires restarting DSH.
+
 ## 1.1.0 — Prompt presets & Timeline-aware reviews
 
 ### Added

@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { CheckIcon, ChevronDownIcon, InfoIcon } from './icons.tsx'
-import type { AdvisorConfig, AdvisorSelection, CatalogResponse, ConfigFormLike, ModelCatalog } from './model.ts'
+import { findModel, type AdvisorConfig, type AdvisorSelection, type CatalogResponse, type ConfigFormLike, type ModelCatalog } from './model.ts'
 import { ADVISOR_CSS } from './styles.ts'
 import type { AdvisorKey } from './locales.ts'
 import { PromptPresetsEditor } from './PromptPresets.tsx'
@@ -138,6 +138,9 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
   const defaultValue = followMain || !defaultAdvisor.provider || !defaultAdvisor.model ? '__main__' : 'm:' + explicitKey
   const groupsWithModels = (catalog?.groups ?? []).filter(group => group.models.length > 0)
   const selectedExplicitFound = Boolean(defaultAdvisor.provider && defaultAdvisor.model && groupsWithModels.some(group => group.id === defaultAdvisor.provider && group.models.some(model => model.id === defaultAdvisor.model)))
+  const selectedDefaultModel = !followMain ? findModel(catalog, defaultAdvisor) : undefined
+  const defaultEfforts = selectedDefaultModel?.model.reasoning?.efforts ?? []
+  const shownDefaultEffort = defaultAdvisor.reasoningEffort || selectedDefaultModel?.model.reasoning?.defaultEffort || ''
 
   const toggleEnabled = async (): Promise<boolean> => {
     if (enabled) return form.set('enabled', false)
@@ -165,6 +168,15 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
       next = { enabled: true, followMain: false, provider, model, reasoningEffort: found?.reasoning?.defaultEffort ?? '' }
     }
     void save('defaultAdvisor', () => form.set('defaultAdvisor', next))
+  }
+
+  const chooseDefaultEffort = async (effortId: string): Promise<void> => {
+    if (!selectedDefaultModel || followMain || effortId === shownDefaultEffort) return
+    const next: AdvisorSelection = {
+      ...defaultAdvisor, enabled: true, followMain: false,
+      provider: selectedDefaultModel.provider.id, model: selectedDefaultModel.model.id, reasoningEffort: effortId,
+    }
+    void save('defaultEffort', () => form.set('defaultAdvisor', next))
   }
 
   return (
@@ -251,6 +263,40 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
           </div>
           {catalogStatus === 'loading' && <div className="dsh-ma-muted" role="status" style={{ padding: '0 12px' }}>{t('settings.defaultLoading')}</div>}
           {catalogStatus === 'error' && <div className="dsh-ma-muted" role="status" style={{ padding: '0 12px' }}>{t('settings.defaultLoadFailed')}</div>}
+
+          <div className="dsh-ma-row" data-testid="advisor-default-effort-setting">
+            <div className="dsh-ma-row-copy">
+              <div className="dsh-ma-title-line">{t('settings.defaultEffortTitle')}</div>
+              <p className="dsh-ma-desc">{t('settings.defaultEffortDesc')}</p>
+            </div>
+            <div className="dsh-ma-mode-control">
+              {busy === 'defaultEffort' && <span className="dsh-ma-muted" role="status">{t('settings.modeSaving')}</span>}
+              {followMain || !defaultAdvisor.provider || !defaultAdvisor.model ? (
+                <span className="dsh-ma-muted" data-testid="advisor-default-effort-inherit">{t('settings.defaultEffortFollowMain')}</span>
+              ) : defaultEfforts.length === 0 ? (
+                <span className="dsh-ma-muted" data-testid="advisor-default-effort-none">{t('settings.defaultEffortNone')}</span>
+              ) : (
+                <div className="dsh-ma-effort-options dsh-ma-default-effort-options" role="group" aria-label={t('settings.defaultEffortTitle')}>
+                  {defaultEfforts.map(effort => {
+                    const checked = shownDefaultEffort === effort.id
+                    return (
+                      <button
+                        key={effort.id} type="button" role="radio" aria-checked={checked}
+                        className={`dsh-ma-effort${checked ? ' is-selected' : ''}`}
+                        title={effort.description || effort.name}
+                        disabled={disabled || busy !== null}
+                        data-testid={`advisor-default-effort-${effort.id}`}
+                        onClick={() => { void chooseDefaultEffort(effort.id) }}
+                      >
+                        <span className="dsh-ma-check">{checked && <CheckIcon size={12} />}</span>
+                        <span className="dsh-ma-option-name">{effort.name || effort.id}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
 
           {mode === 'proactive' && (
             <div className="dsh-ma-row" data-testid="advisor-review-steps-setting">

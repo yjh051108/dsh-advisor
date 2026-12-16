@@ -54,7 +54,7 @@ More key art: **[16:9 cover PNG](promo/cover.png) / [JPG](promo/cover.jpg)** · 
 
 ## What you get
 
-- **Default-on for every new session.** Turn Advisor on once in **Settings → 顾问**. Every new session gets an advisor automatically. Pick a **default advisor model**, or choose **Follow the main model** to match each session’s current main model. Existing sessions with their own saved choice keep it.
+- **Default-on for every new session.** Turn Advisor on once in **Settings → Advisor**. Every new session gets an advisor automatically. Pick a **default advisor model**, or choose **Follow the main model** to match each session’s current main model. For a fixed default model, choose its **default reasoning effort** right in Settings from the levels that model supports (for example low / medium / high). Existing sessions with their own saved choice keep it.
 - **Three moments to speak up.**
   - **On demand (`tool`)** — the main model calls the zero-argument `advisor` tool when it wants a second opinion.
   - **Regular reviews (`proactive`)** — every N assistant steps, and once more before final delivery. Quiet when there is nothing to say.

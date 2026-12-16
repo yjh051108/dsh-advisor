@@ -1,6 +1,6 @@
 {
   "name": "dsh-advisor",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "An independent advisor plugin for DeepSeek Harness: on-demand, periodic and pre-delivery second-model reviews with editable prompt presets and DSH Timeline-aware context.",
   "type": "module",
   "license": "Apache-2.0",
