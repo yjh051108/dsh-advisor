@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.5 — Strict quarter-window output cap and multi-round cache-prefix probe
+
+### Fixed
+
+- `resolveAdvisorOutputBudget` now enforces a strict quarter of the window for **every** window size. The previous branch allowed 16,384 tokens for windows between 32K and 64K even when a quarter was smaller (for example a 49,152-token window with 32,768 desired output returned 16,384 instead of the correct 12,288). Added boundary tests for 49,152 and 65,536 windows.
+
+### Cache-prefix measurement (mock, no real provider usage)
+
+- Appended 16 unique messages one at a time to an already-trimmed ~118 KB transcript, calling `runConsultation` each round and comparing consecutive serialized transcripts.
+- `pickKeptMessages` uses a deterministic stride anchored at the task head: the tail boundary stayed fixed for 14 of 16 rounds and advanced only twice (round 2: tail start `Report #234` → `Report #240`; round 12: `Report #240` → `Report #246`). On reused rounds the entire previous transcript body up to `</transcript>` was a prefix of the next request (common prefix 99.2K–131.9K chars).
+- On the two boundary-advance rounds only the opening + task head + omission marker was shared (~289–290 chars), so that round pays a cache miss from the moving tail onward. The advisor system prompt stayed byte-identical in every round.
+- This is a structural prefix check only. Actual provider cache-hit rate still requires the advisor's real `result.usage` (`cacheReadTokens`/`cacheWriteTokens`); mocks return no usage and cannot prove billed cache hits.
+
 ## 1.1.4 — Package allow-list and accurate budget diagnostics
 
 - Release packaging now names the five public docs files explicitly instead of shipping the whole `docs/` directory. This prevents untracked local maintainer files (`docs/adr/`, `docs/agents/`, the local video playbook) from entering the published tarball.

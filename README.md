@@ -82,7 +82,7 @@ The installer backs up the profile `package.json`, links this folder into the pr
 
 **Uninstall / rollback:** `node scripts/install-profile.mjs --uninstall desktop`, or restore the timestamped backup and restart. Runtime settings live under `id: dsh-advisor` in the profile config; a leftover entry is inert.
 
-A release tarball (`dsh-advisor-1.1.4.tgz`) is attached to [Releases](https://github.com/yjh051108/dsh-advisor/releases) for packagers and manual installs.
+A release tarball (`dsh-advisor-1.1.5.tgz`) is attached to [Releases](https://github.com/yjh051108/dsh-advisor/releases) for packagers and manual installs.
 
 ## Use it
 

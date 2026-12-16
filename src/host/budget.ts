@@ -222,10 +222,9 @@ export function resolveAdvisorInputLimit(contextWindow: unknown, configuredMaxOu
 export function resolveAdvisorOutputBudget(contextWindow: unknown, desiredOutputTokens: unknown): number {
   const window = positive(contextWindow) || DEFAULT_CONTEXT_WINDOW
   const desired = positive(desiredOutputTokens) || DEFAULT_MAX_OUTPUT_TOKENS
-  const quarterCap = window <= CONTEXT_RESERVE_TOKENS * 2
-    ? Math.max(1, Math.floor(window / 4))
-    : Math.max(CONTEXT_RESERVE_TOKENS, Math.floor(window / 4))
-  return Math.max(1, Math.min(desired, quarterCap))
+  // Strictly at most one quarter of the window for every window size. A 16K
+  // floor above was wrong for windows like 48K/32K output (it allowed 16K > 12K).
+  return Math.max(1, Math.min(desired, Math.max(1, Math.floor(window / 4))))
 }
 
 /**

@@ -361,6 +361,8 @@ test('advisor output budget leaves input room while honoring real provider outpu
   assert.equal(resolveAdvisorOutputBudget(1_048_576, 384_000), 262_144, '384K desired output capped to a quarter of the window')
   assert.equal(resolveAdvisorOutputBudget(128_000, 256_000), 32_000)
   assert.equal(resolveAdvisorOutputBudget(32_768, 8_192), 8_192)
+  assert.equal(resolveAdvisorOutputBudget(49_152, 32_768), 12_288, 'quarter-window cap is strict at every window size')
+  assert.equal(resolveAdvisorOutputBudget(65_536, 32_768), 16_384)
   assert.equal(resolveAdvisorOutputBudget(1_024, 8_192), 256)
   assert.equal(resolveAdvisorOutputBudget(128_000, 0), 8_192)
 })
