@@ -398,7 +398,7 @@ test('main-model working limit matches DSH compaction pressure with real output 
 })
 
 test('runConsultation sends an explicit output cap and keeps system + transcript + maxTokens inside the window', async () => {
-  for (const [window, desired, expectedOutput] of [[1_048_576, 256_000, 256_000], [1_048_576, 384_000, 262_144], [128_000, 256_000, 32_000]]) {
+  for (const [window, desired, expectedOutput, override] of [[1_048_576, 256_000, 256_000, 4_000_000], [1_048_576, 384_000, 262_144, 4_000_000], [128_000, 256_000, 32_000, 128_000]]) {
     const info = { context: { contextWindow: window }, defaultMaxTokens: 8_192, inputModalities: ['text', 'image'] }
     const llm = mockLlm(textStream('bounded advice'), info)
     llm.prepareCall = async () => ({ config: { provider: 'mock', model: 'reviewer', maxTokens: desired } })
@@ -406,7 +406,7 @@ test('runConsultation sends an explicit output cap and keeps system + transcript
     const messages = [user('FIRST TASK: keep this anchor.'), ...Array.from({ length: 260 }, (_, index) => user(`Report ${index}: ` + report))]
     messages.at(-1).content.push(imageBlock('a', 'newest-shot.png'))
     const timeline = buildTimelineContext({ trees: [{ id: 'tree-budget', title: 'Cache & budget', tasks: [{ id: 't1', title: '检查上下文', status: 'active', priority: 'P0', done: [1, 3], note: '待验证 '.repeat(40) }] }] })
-    const result = await runConsultation({ llm }, { sessionId: 's-budget', kind: 'tool', selection: { enabled: true, provider: 'mock', model: 'reviewer' }, messages, canAskUser: false, signal: new AbortController().signal, timelineContext: timeline })
+    const result = await runConsultation({ llm }, { sessionId: 's-budget', kind: 'tool', selection: { enabled: true, provider: 'mock', model: 'reviewer', contextWindow: override }, messages, canAskUser: false, signal: new AbortController().signal, timelineContext: timeline })
     assert.equal(result.outcome, 'advice')
     assert.ok(result.omittedMessages > 0, 'the history really exceeds the budget and is trimmed')
     const call = llm.calls[0]
@@ -2141,11 +2141,13 @@ test('exhausted inline-image fallback stops even when the provider retry policy 
 })
 
 test('advisor context-window override follows the model by default and can only lower it', () => {
-  assert.equal(resolveAdvisorContextWindow(200_000, undefined), 200_000)
+  assert.equal(resolveAdvisorContextWindow(200_000, undefined), 128_000, 'the default caps the advisor at 128K')
   assert.equal(resolveAdvisorContextWindow(undefined, undefined), 128_000)
   assert.equal(resolveAdvisorContextWindow(200_000, 65_536), 65_536)
   assert.equal(resolveAdvisorContextWindow(65_536, 200_000), 65_536, 'an override never exceeds the model-reported window')
-  assert.equal(resolveAdvisorContextWindow(200_000, 0), 200_000)
+  assert.equal(resolveAdvisorContextWindow(200_000, 0), 128_000)
+  assert.equal(resolveAdvisorContextWindow(1_000_000, 4_000_000), 1_000_000, 'the full-window option uses the real model window')
+  assert.equal(resolveAdvisorContextWindow(1_000_000, 262_144), 262_144)
   assert.equal(resolveAdvisorContextWindow(undefined, 65_536), 65_536, 'missing model metadata still honours an explicit cap')
   assert.equal(normalizeContextWindowOverride(MIN_ADVISOR_CONTEXT_WINDOW), 4_096)
   assert.equal(normalizeContextWindowOverride(MIN_ADVISOR_CONTEXT_WINDOW - 1), 0)

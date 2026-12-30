@@ -30,7 +30,7 @@ const selectionSchema = Schema.object({
   provider: Schema.string().default(''),
   model: Schema.string().default(''),
   reasoningEffort: Schema.string().default(''),
-  contextWindow: Schema.natural().min(0).max(MAX_ADVISOR_CONTEXT_WINDOW).default(0).description('Optional advisor-only context window in tokens. 0 follows the selected model window; an override can only lower it.'),
+  contextWindow: Schema.natural().min(0).max(MAX_ADVISOR_CONTEXT_WINDOW).default(0).description('Advisor-only context window in tokens. 0 uses the conservative 128K default cap; a positive value up to the model window overrides that cap, and 4000000 requests the full model window.'),
 }).default({
   enabled: false,
   followMain: false,

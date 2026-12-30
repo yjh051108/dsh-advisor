@@ -23,6 +23,8 @@ export const CONTEXT_RESERVE_TOKENS = 16_384
 export const CONTEXT_SAFETY_MARGIN_TOKENS = 2_048
 export const CONTEXT_INPUT_RATIO = 0.95
 export const DEFAULT_CONTEXT_WINDOW = 128_000
+/** Conservative default cap for advisor reviews; an explicit selection may still use the full model window. */
+export const DEFAULT_ADVISOR_CONTEXT_WINDOW = 128_000
 export const DEFAULT_MAX_OUTPUT_TOKENS = 8_192
 export const TRANSCRIPT_IMAGE_TOKEN_ESTIMATE = 4_800
 export const MIN_TRANSCRIPT_BUDGET_TOKENS = 256
@@ -190,16 +192,18 @@ export function normalizeContextWindowOverride(value: unknown): number {
 }
 
 /**
- * Effective advisor context window: the selected model's reported window by
- * default, optionally capped by an advisor-only override. An override can only
- * shrink the window; it never promises more room than the provider model has.
+ * Effective advisor context window: the selected model's reported window,
+ * capped by a conservative 128K default for reviews. A positive override up to
+ * the model's real window may lower or raise that cap (4,000,000 requests the
+ * full model window); it never promises more room than the provider has.
  * Missing model metadata falls back to the 128K default.
  */
 export function resolveAdvisorContextWindow(modelWindow: unknown, override?: unknown): number {
   const reported = positive(modelWindow)
   const model = reported > 0 ? Math.floor(reported) : DEFAULT_CONTEXT_WINDOW
   const requested = normalizeContextWindowOverride(override)
-  return requested > 0 ? Math.min(requested, model) : model
+  if (requested > 0) return Math.min(requested, model)
+  return Math.min(model, DEFAULT_ADVISOR_CONTEXT_WINDOW)
 }
 
 function positive(value: unknown): number {

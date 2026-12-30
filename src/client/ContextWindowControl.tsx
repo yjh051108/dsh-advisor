@@ -1,17 +1,19 @@
-/** Advisor context-window selector: auto follows the model; presets or a custom token count cap it. */
+/** Advisor context-window selector: 0 uses the 128K default cap; presets or a custom token count override it; 4,000,000 asks for the full model window. */
 import * as React from 'react'
 import { useEffect, useState } from 'react'
 import { ChevronDownIcon } from './icons.tsx'
 import type { AdvisorKey } from './locales.ts'
 
 export const ADVISOR_CONTEXT_PRESETS = [16384, 32768, 65536, 131072, 262144, 524288, 1048576] as const
+/** Explicit request for the selected model's full context window. */
+export const FULL_MODEL_CONTEXT_WINDOW = 4_000_000
 export const MIN_ADVISOR_CONTEXT_WINDOW = 4096
 export const MAX_ADVISOR_CONTEXT_WINDOW = 4_000_000
 
 type T = (key: AdvisorKey, params?: Record<string, unknown>) => string
 
 export interface ContextWindowControlProps {
-  /** Stored override in tokens; 0 or undefined means follow the selected model's window. */
+  /** Stored override in tokens; 0 or undefined means the 128K default cap. */
   value?: number
   disabled?: boolean
   onSave: (value: number) => void | Promise<void>
@@ -28,14 +30,14 @@ export function formatContextWindow(tokens: number): string {
 
 export function ContextWindowControl({ value, disabled, onSave, t, testId }: ContextWindowControlProps) {
   const normalized = typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0
-  const isCustom = normalized > 0 && !(ADVISOR_CONTEXT_PRESETS as readonly number[]).includes(normalized)
+  const isCustom = normalized > 0 && !(ADVISOR_CONTEXT_PRESETS as readonly number[]).includes(normalized) && normalized !== FULL_MODEL_CONTEXT_WINDOW
   const [customMode, setCustomMode] = useState(isCustom)
   const [draft, setDraft] = useState(normalized > 0 ? String(normalized) : '131072')
   const [error, setError] = useState<string | null>(null)
 
   // Saved values may also change externally (another menu, settings reset).
   useEffect(() => {
-    const custom = normalized > 0 && !(ADVISOR_CONTEXT_PRESETS as readonly number[]).includes(normalized)
+    const custom = normalized > 0 && !(ADVISOR_CONTEXT_PRESETS as readonly number[]).includes(normalized) && normalized !== FULL_MODEL_CONTEXT_WINDOW
     setCustomMode(custom)
     setDraft(normalized > 0 ? String(normalized) : '131072')
     setError(null)
@@ -77,6 +79,7 @@ export function ContextWindowControl({ value, disabled, onSave, t, testId }: Con
             onChange={(event: any) => choose(event.target.value)}
           >
             <option value="0">{t('context.auto')}</option>
+            <option value={String(FULL_MODEL_CONTEXT_WINDOW)}>{t('context.fullModel')}</option>
             {ADVISOR_CONTEXT_PRESETS.map(tokens => (
               <option key={tokens} value={String(tokens)}>{formatContextWindow(tokens)}</option>
             ))}

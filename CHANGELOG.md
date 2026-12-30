@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.1 — Advisor reviews default to a 128K context cap
+
+### Fixed
+
+- **Default advisor context cap.** Advisor reviews now use at most 128K of context by default instead of the selected model's full window (for example 1M), which caused every review of a long conversation to resend the whole history to a second model and inflated cost. Explicit per-selection overrides still work; selecting “Full model window” (4,000,000) restores the previous full-window behavior. The quick-menu label now says “最近一次请求占用” to distinguish the last request from cumulative review counts.
+
+
 ## 1.6.0 — Autonomous update check with npm and GitHub release fallback
 
 ### Added
@@ -23,7 +30,3 @@
 
 - **Composer quick menu.** The borderless 顾问 / Advisor trigger on `conversation.input.right` now opens a compact popover instead of toggling the session directly. The model selector stays separate; the popover gathers the advisor shortcuts: per-session on/off (preserving the chosen model, reasoning effort and context-window cap), global review mode (on demand / regular reviews), global review interval (5/10/20/50 steps plus any saved custom value), and the usage-display switch. It closes on outside click, Escape, resize or page scroll, ignores scrolling inside itself, clamps its left edge to the viewport, and is portaled to document.body so transformed composer ancestors cannot offset it.
 - **Optional cache-hit and context-usage statistics.** The host folds each consultation's provider usage into a process-local per-session aggregate (calls, uncached input, cache read/write and output) and records the last request's effective context window and prompt tokens. The menu shows the average cache-hit rate (`cacheRead / (input + cacheRead + cacheWrite)`) and context occupancy (`contextUsedTokens / contextWindow`), or `—` when no report exists. Totals reset when the advisor provider/model changes. A new `showUsage` setting (default `true`) controls the menu block and a matching Settings → Advisor switch. Values appear only in the popover, not permanently in the composer bar.
-
-### Notes
-
-- Statistics are process-local and travel through the existing same-origin SSE activity feed; no new endpoint or persistence. Tool consultations update them too. A cancelled or timed-out settlement without usage keeps the previous aggregate.
