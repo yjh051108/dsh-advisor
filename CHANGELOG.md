@@ -1,5 +1,54 @@
 # Changelog
 
+## 1.5.0 — Advisor quick menu with optional cache-hit and context statistics
+
+### Added
+
+- **Composer quick menu.** The borderless 顾问 / Advisor trigger on `conversation.input.right` now opens a compact popover instead of toggling the session directly. The model selector stays separate; the popover gathers the advisor shortcuts: per-session on/off (preserving the chosen model, reasoning effort and context-window cap), global review mode (on demand / regular reviews), global review interval (5/10/20/50 steps plus any saved custom value), and the usage-display switch. It closes on outside click, Escape, resize or page scroll, ignores scrolling inside itself, clamps its left edge to the viewport, and is portaled to document.body so transformed composer ancestors cannot offset it.
+- **Optional cache-hit and context-usage statistics.** The host folds each consultation's provider usage into a process-local per-session aggregate (calls, uncached input, cache read/write and output) and records the last request's effective context window and prompt tokens. The menu shows the average cache-hit rate (`cacheRead / (input + cacheRead + cacheWrite)`) and context occupancy (`contextUsedTokens / contextWindow`), or `—` when no report exists. Totals reset when the advisor provider/model changes. A new `showUsage` setting (default `true`) controls the menu block and a matching Settings → Advisor switch. Values appear only in the popover, not permanently in the composer bar.
+
+### Notes
+
+- Statistics are process-local and travel through the existing same-origin SSE activity feed; no new endpoint or persistence. Tool consultations update them too. A cancelled or timed-out settlement without usage keeps the previous aggregate.
+- This does not measure or claim a cache-hit improvement from the 1.4.0 extractive brief; it makes provider-reported cache reads and context occupancy visible for the first time.
+
+### Verification
+
+- Typecheck and build pass; 70/70 tests pass, including the `showUsage` default/opt-out, per-session aggregation and model-change reset, context stats on a consultation result, and bundle checks for the popover, statistics test IDs and Settings switch.
+- The live DSH Web GUI was not visually captured here because the local Web endpoint requires a login token; the popover is verified by build output and unit tests, not by a real screenshot.
+
+## 1.4.0 — Extractive brief for omitted advisor context (zero extra model calls)
+
+### Added
+
+- **Omitted-context brief.** When a long conversation is sliced to fit the advisor's window, the plugin now appends a bounded, deterministic brief of the omitted span at the end of the advisor request: later user messages, earlier advisor advice, files touched, commands run, tool errors and a tool-call count summary. It is extracted only from fields already present in the transcript (no summarization model is called, no extra session state is kept), escaped so extracted text cannot open wrapper tags, and capped at 1,200 tokens or 2% of the transcript budget (enabled once that share reaches 64 tokens). The brief sits after the kept tail, so the cacheable system + task-head + newest-tail prefix remains byte-stable. Whole-message trimming is unchanged; the brief only records facts from messages that were dropped.
+- **Cost lever stays explicit.** Advisor input cost remains controlled by the existing per-session/default advisor context-window cap. Lowering it (for example to 64K) now loses less continuity because the brief preserves a compact record of omitted activity; `gpt-6.3-astra` on its 272K window still follows the model window unless capped.
+
+### Notes
+
+- Prompt caching in this plugin still relies on a byte-stable system prompt, a stable 20% stride for the tail boundary, and the `${sessionId}:advisor` cache identity passed to DSH. DSH's `GenerateOptions` exposes no per-call cache field; providers that support longer retention can set `cacheRetention: long` on their `llm-pi-ai` provider profile (adapter-dependent).
+
+### Verification
+
+- Typecheck and build pass; 68/68 tests pass, including a new transcript test that forces trimming across tool calls, a failed command, a later user message and earlier advisor advice, then checks the brief contents, inert escaping, tail placement, token budget and byte-identical determinism.
+
+## 1.3.0 — Per-advisor context window & smoother small-window budgets
+
+### Added
+
+- **Advisor-only context window choice.** Each advisor selection (`defaultAdvisor` and every `sessions[id]`) accepts an optional `contextWindow` in tokens (4,096–4,000,000). Absent or `0` follows the selected model's reported context window (128K when metadata is unavailable). A positive override only shrinks the window: it is clamped to the model's real window, so it can reduce cost and keep reviews focused but cannot promise more context than the provider supports. The setting is available in **Settings → Advisor → Default advisor context length** and per session in the model-menu Advisor pane (presets plus custom tokens). Changing the base model resets it to automatic; changing reasoning effort or disabling/re-enabling the same model keeps it.
+- **Quick advisor on/off switch on the composer toolbar.** When Advisor is enabled globally, a borderless text toggle (顾问 / Advisor) sits next to the model selector, styled with DSH's own trigger geometry: 28px tall, native small radius, native label colors, 13px regular text, transparent background and only the native hover wash — no icon, no badge, no accent fill. The on state uses the native secondary label color; the off state dims to the tertiary label color. One click turns the advisor off for the current session only and one click turns it back on, preserving that session's selected model, reasoning effort and context-window cap; new sessions still follow the default. Legacy “none” entries without a stored model fall back to the configured default advisor, else follow-main. Turning off mid-review prevents that review's stale advice from being injected.
+- The override participates in every advisor-side budget: transcript slicing, output-token reserve, final materialized-request validation and clear preflight error messages. Main-model working limits and admission headroom remain independent.
+
+### Fixed
+
+- **Discontinuous small-window input budget.** `resolveAdvisorInputLimit()` used to return 8,192 tokens at a 16,384-token window but only 256 tokens at 16,640, so raising a user-selected advisor window slightly could make every review fail. The fixed 16K reserve is now capped at half the window, keeping at least half the window available for input whenever the output reserve fits in the other half; the input allowance is monotonic as the window grows. The main-model tiny-window fallback keeps its original full 2K safety margin and is no longer coupled to the advisor formula.
+
+### Verification
+
+- Typecheck and build pass; 67/67 tests pass, including budget monotonicity across 21 window sizes × 5 output sizes, main-budget independence, override clamping/normalization, a consultation that trims and caps output under a 16K advisor window, and the client bundle registering the quick toggle on `conversation.input.right`.
+- Real-DSH isolated UI smoke (1440× 1000, real GPU D 3D 11): quick toggle rendered beside the model selector (71× 28 px), switched on→off→persisted after reload→on; menu context selector saved a custom 20000, survived close/reopen; settings context selector saved a custom 100000 and reset to automatic. Custom controls fit inside both the 232px-wide Advisor pane and the settings row. Screenshots were captured locally only (not committed).
+
 ## 1.2.0 — Scoped npm distribution and DSH Plugin Manager updates
 
 ### Fixed — failed or oversized automatic advisor reviews

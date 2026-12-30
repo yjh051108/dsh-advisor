@@ -68,6 +68,7 @@ export { runConsultation, fitAdvice, isNoConcerns, summaryForAdvice, wrapReviewM
 export { AdvisorActivityHub }
 export { readLiveConfig, activeBinding, promptPresetForSession, normalizePromptPreset, DEFAULT_REVIEW_EVERY_STEPS, MAX_REVIEW_EVERY_STEPS, MAX_PROMPT_PRESETS, MAX_PROMPT_FIELD_CHARS, PROMPT_PRESET_FIELDS }
 export { serializeTranscript }
+export { omittedBriefBudget, buildOmittedBrief, hasBriefCandidates, OMITTED_BRIEF_HEADER, OMITTED_BRIEF_FOOTER, OMITTED_BRIEF_MAX_TOKENS, OMITTED_BRIEF_MIN_TOKENS } from './brief.ts'
 export { goalCompletedInStretch, isAcceptedGoalCompletionResult } from './goal.ts'
 export { toolSystemPrompt, reviewSystemPrompt, ADVISOR_SYSTEM_PROMPT_GUIDANCE, ADVISOR_TOOL_DESCRIPTION, NO_CONCERNS }
 export { effectivePrompts, builtinPromptValues } from './prompts.ts'
@@ -76,10 +77,14 @@ export {
   estimateTextTokens,
   resolveAdvisorInputLimit,
   resolveAdvisorOutputBudget,
+  resolveAdvisorContextWindow,
   resolveMainWorkingLimit,
   resolveTranscriptBudget,
   DEFAULT_CONTEXT_WINDOW,
   DEFAULT_MAX_OUTPUT_TOKENS,
+  MIN_ADVISOR_CONTEXT_WINDOW,
+  MAX_ADVISOR_CONTEXT_WINDOW,
+  normalizeContextWindowOverride,
   TRANSCRIPT_IMAGE_TOKEN_ESTIMATE,
 } from './budget.ts'
 
@@ -171,7 +176,7 @@ function noticeSummary(result: AdvisorResult, kind: ConsultationKind): string {
   return compactSummary(result, kind).replace(/^顾问审阅：?/, '')
 }
 
-function createToolDefinition(deps: AdvisorDependencies, getCtx: () => any, readConfig: () => AdvisorConfig, getState: (sessionId: string) => SessionRuntimeState | undefined) {
+function createToolDefinition(deps: AdvisorDependencies, getCtx: () => any, readConfig: () => AdvisorConfig, getState: (sessionId: string) => SessionRuntimeState | undefined, onConsulted?: (sessionId: string, result: AdvisorResult) => void) {
   return {
     name: ADVISOR_TOOL_NAME,
     description: ADVISOR_TOOL_DESCRIPTION,
@@ -213,6 +218,7 @@ function createToolDefinition(deps: AdvisorDependencies, getCtx: () => any, read
         return ADVISOR_TEXTS.unavailable
       }
       try { ctx.logger?.info?.('[dsh-advisor] tool consultation settled: %o', { sessionId: agent.session.id, provider: binding.selection.provider, model: binding.selection.model, outcome: result.outcome, durationMs: result.durationMs, usage: result.usage }) } catch { /* logging must not affect advice */ }
+ try { onConsulted?.(agent.session.id, result) } catch { /* stats must not affect advice */ }
       return result.modelText
     },
   }
@@ -239,7 +245,7 @@ export function apply(ctx: any, configInput?: unknown, testOverrides?: Partial<A
   const autoReviewBackoff = new Map<string, AutoReviewBackoff>()
   const visible = new WeakSet<object>()
   let disposed = false
-  const toolDefinition = createToolDefinition(deps, () => ctx, readConfig, (sessionId) => states.get(sessionId))
+ const toolDefinition = createToolDefinition(deps, () => ctx, readConfig, (sessionId) => states.get(sessionId), (sessionId, result) => { hub.recordUsage(sessionId, result) })
 
   const registry = {
     get(name: string, scope?: object) {
@@ -393,13 +399,19 @@ export function apply(ctx: any, configInput?: unknown, testOverrides?: Partial<A
       outcome: result.outcome,
       displayText: (result.displayText || '').slice(0, MAX_ACTIVITY_TEXT),
       summary: noticeSummary(result, kind),
+ provider: result.provider,
+ model: result.model,
+ omittedMessages: result.omittedMessages,
+ ...(result.usage ? { usage: result.usage } : {}),
+ ...(typeof result.contextWindow === 'number' ? { contextWindow: result.contextWindow } : {}),
+ ...(typeof result.contextUsedTokens === 'number' ? { contextUsedTokens: result.contextUsedTokens } : {}),
       ...(result.failureReason ? { failureReason: result.failureReason } : {}),
     }
     hub.settle(settlement)
   }
 
   const autoReviewKey = (binding: NonNullable<ReturnType<typeof activeBinding>>): string =>
-    `${binding.mode}|${binding.selection.provider}/${binding.selection.model}|${binding.selection.reasoningEffort ?? ''}`
+    `${binding.mode}|${binding.selection.provider}/${binding.selection.model}|${binding.selection.reasoningEffort ?? ''}|${binding.selection.contextWindow ?? 0}`
 
   /** Pause automatic reviews after provider failures. Tool calls and config changes are never paused by this. */
   const recordAutomaticReview = (

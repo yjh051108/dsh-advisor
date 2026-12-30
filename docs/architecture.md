@@ -9,6 +9,7 @@ src/
     config.ts       config normalization; default / per-session / follow-main resolution
     advisor.ts      one-shot consultation: transcript, LLM call, retry, fit, normalization
     budget.ts       token estimator + advice fitting to context
+ brief.ts deterministic extractive brief of transcript messages trimmed away
     transcript.ts   safe serialization of DSH messages (text, thinking, tools, images)
     prompts.ts      tool + review system prompts and NO_CONCERNS handling
     activity.ts     same-origin SSE hub for live review status
@@ -41,10 +42,14 @@ vendor/             vendored MIT gpt-tokenizer (o200k)
 | `enabled` | Global switch. Off means no advisor calls anywhere. |
 | `mode` | `tool` = on demand; `proactive` = periodic + pre-delivery. |
 | `reviewEverySteps` | 1–1000, assistant steps between regular reviews. |
-| `defaultAdvisor` | Used by sessions with no stored override. Has `enabled`, optional `followMain`, and either `{provider, model, reasoningEffort}` or an empty model for follow-main. |
-| `sessions[id]` | Explicit per-session override: fixed model, follow-main, or disabled. |
+| `defaultAdvisor` | Used by sessions with no stored override. Has `enabled`, optional `followMain`, optional `contextWindow` (advisor-only token cap), and either `{provider, model, reasoningEffort}` or an empty model for follow-main. |
+| `sessions[id]` | Explicit per-session override: fixed model, follow-main, disabled, and an optional advisor-only `contextWindow`. |
 
 When the global switch is on, a legacy default that was never configured is treated as enabled + follow-main. Selecting a fixed model in settings stores `followMain:false` with the model’s default effort; an explicit per-session effort wins.
+
+`contextWindow` is `0` or absent by default, which follows the selected advisor model’s reported context window (128K fallback when metadata is unavailable). A positive integer in 4,096–4,000,000 caps the advisor’s effective window at `min(override, model window)`. The effective window drives the advisor transcript budget, output reserve and final request validation only; main-model headroom continues to use the main model’s own window and request.
+
+ When a long transcript is trimmed, a small extractive **omitted-context brief** is appended at the very end of the advisor request. It records later user messages, earlier advisor advice, files touched, commands run, tool errors and a tool-call count summary taken only from fields already in the dropped messages; no model is called and no state is kept. The brief is capped at `min(1,200 tokens, 2% of the transcript budget)` and is enabled once that share is at least 64 tokens. Because it sits after the kept tail it does not change the cacheable prefix, and its text is escaped so extracted content cannot close wrapper tags. Lowering the advisor context-window cap (for example to 64K) is the direct cost lever; the brief keeps a compact record of what the smaller budget no longer carries.
 
 ## Privacy boundaries
 
@@ -55,6 +60,6 @@ When the global switch is on, a legacy default that was never configured is trea
 
 ## Testing
 
-`npm test` runs 63 deterministic tests covering config normalization, default/follow-main resolution, prompt-preset normalization/fallback/resolution, Timeline snapshot escaping and injection guards, advisor/main context-budget hardening, failed-review backoff and bounded retries, image offload recovery, SSE status clearance, tool/proactive/final gating, timeouts/cancellation/retries, stale-advice guards, transcript escaping/budgeting, tokenizer parity and fuzzing. UI E2E scripts require an isolated DSH test profile and deterministic mock provider; they are not part of `npm test`.
+`npm test` runs 68 deterministic tests covering config normalization, per-selection advisor context-window override/clamping, monotonic advisor input budgets with an independent main-model budget, default/follow-main resolution, prompt-preset normalization/fallback/resolution, Timeline snapshot escaping and injection guards, advisor/main context-budget hardening, failed-review backoff and bounded retries, image offload recovery, SSE status clearance, tool/proactive/final gating, timeouts/cancellation/retries, stale-advice guards, transcript escaping/budgeting, tokenizer parity and fuzzing. UI E2E scripts require an isolated DSH test profile and deterministic mock provider; they are not part of `npm test`.
 
 See also: [default-advisor.md](default-advisor.md) (Chinese) · [translations.md](translations.md).

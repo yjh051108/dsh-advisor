@@ -1,6 +1,7 @@
 /** DSH browser entry: settings page, model-menu Advisor pane, chat tool row, and review status. */
 import * as React from 'react'
 import { AdvisorMenuOption, AdvisorMenuPane } from './AdvisorMenu.tsx'
+import { AdvisorQuickToggle } from './AdvisorQuickToggle.tsx'
 import { AdvisorStatus } from './AdvisorStatus.tsx'
 import { AdvisorToolRow } from './AdvisorToolRow.tsx'
 import { dictionaries, NS } from './locales.ts'
@@ -51,6 +52,16 @@ export function apply(ctx: any): void {
     inject: (sessionId: string) => ({ form, loadCatalog, sessionId }),
   }, AdvisorMenuPane))
 
+ // Compact composer trigger: a small popover holds per-session on/off,
+ // review mode/interval shortcuts and optional cache/context statistics.
+  ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+    name: 'conversation.input.right',
+    id: 'dsh-advisor-quick-toggle',
+    order: 30,
+    locale: NS,
+ inject: (sessionId: string) => ({ form, feed, sessionId }),
+  }, AdvisorQuickToggle))
+
   ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
     name: 'tool.call.toolview',
     key: 'advisor',
@@ -67,4 +78,4 @@ export function apply(ctx: any): void {
   }, AdvisorStatus))
 }
 
-export { AdvisorSettings, AdvisorMenuOption, AdvisorMenuPane, AdvisorToolRow, AdvisorStatus }
+export { AdvisorSettings, AdvisorMenuOption, AdvisorMenuPane, AdvisorToolRow, AdvisorStatus, AdvisorQuickToggle }

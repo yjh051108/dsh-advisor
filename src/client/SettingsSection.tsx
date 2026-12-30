@@ -6,6 +6,7 @@ import { findModel, type AdvisorConfig, type AdvisorSelection, type CatalogRespo
 import { ADVISOR_CSS } from './styles.ts'
 import type { AdvisorKey } from './locales.ts'
 import { PromptPresetsEditor } from './PromptPresets.tsx'
+import { ContextWindowControl } from './ContextWindowControl.tsx'
 
 export interface AdvisorSettingsProps {
   form: ConfigFormLike<AdvisorConfig>
@@ -165,6 +166,8 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
       const provider = decodeURIComponent(encoded.slice(0, slash))
       const model = decodeURIComponent(encoded.slice(slash + 1))
       const found = groupsWithModels.find(group => group.id === provider)?.models.find(entry => entry.id === model)
+      // Switching the base model resets the advisor-only window to automatic;
+      // the new model may legitimately expose a different context window.
       next = { enabled: true, followMain: false, provider, model, reasoningEffort: found?.reasoning?.defaultEffort ?? '' }
     }
     void save('defaultAdvisor', () => form.set('defaultAdvisor', next))
@@ -302,6 +305,25 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
             </div>
           </div>
 
+          <div className="dsh-ma-row" data-testid="advisor-default-context-setting">
+            <div className="dsh-ma-row-copy">
+              <div className="dsh-ma-title-line">{t('settings.defaultContextTitle')}</div>
+              <p className="dsh-ma-desc">{t('settings.defaultContextDesc')}</p>
+            </div>
+            <div className="dsh-ma-mode-control">
+              {busy === 'defaultContext' && <span className="dsh-ma-muted" role="status">{t('settings.modeSaving')}</span>}
+              <ContextWindowControl
+                value={defaultAdvisor.contextWindow ?? 0}
+                disabled={disabled}
+                t={t}
+                testId="advisor-default-context-window"
+                onSave={async (tokens: number) => {
+                  await save('defaultContext', () => form.set('defaultAdvisor', { ...defaultAdvisor, enabled: defaultAdvisor.enabled || enabled, contextWindow: tokens }))
+                }}
+              />
+            </div>
+          </div>
+
           {mode === 'proactive' && (
             <div className="dsh-ma-row" data-testid="advisor-review-steps-setting">
               <div className="dsh-ma-row-copy">
@@ -325,6 +347,21 @@ export function AdvisorSettings({ form, loadCatalog, t }: AdvisorSettingsProps) 
             </div>
           )}
           {stepsError && <div id={`${stepsId}-error`} className="dsh-ma-error" role="alert">{stepsError}</div>}
+ <div className="dsh-ma-row" data-testid="advisor-show-usage-setting">
+ <div className="dsh-ma-row-copy">
+ <div className="dsh-ma-title-line"><span>{t('settings.showUsageTitle')}</span></div>
+ <p className="dsh-ma-desc">{t('settings.showUsageDesc')}</p>
+ </div>
+ <button
+ type="button" role="switch" aria-checked={value.showUsage !== false}
+ aria-label={t('settings.showUsageTitle')}
+ aria-busy={busy === 'showUsage'}
+ disabled={disabled}
+ className="dsh-ma-switch"
+ data-testid="advisor-show-usage-switch"
+ onClick={() => { void save('showUsage', () => form.set('showUsage', value.showUsage === false)) }}
+ />
+ </div>
           <PromptPresetsEditor form={form} value={value} disabled={disabled} busy={busy} save={save} t={t} />
         </div>
       )}

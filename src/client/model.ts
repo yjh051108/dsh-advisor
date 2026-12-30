@@ -8,6 +8,8 @@ export interface AdvisorSelection {
   reasoningEffort: string
   /** Use the session's current main model as the advisor. */
   followMain?: boolean
+  /** Optional advisor-only context window cap in tokens; absent/0 follows the selected model's window. */
+  contextWindow?: number
 }
 
 export interface AdvisorConfig {
@@ -19,6 +21,8 @@ export interface AdvisorConfig {
   promptPresets?: Record<string, AdvisorPromptPreset>
   defaultPromptPreset?: string
   promptPresetBySession?: Record<string, string>
+ /** Show the advisor's cache-hit average and context occupancy in the quick menu and settings. */
+ showUsage?: boolean
 }
 
 export interface AdvisorPromptPreset {
@@ -124,10 +128,26 @@ export interface Notice {
   receivedAt: number
 }
 
+export interface AdvisorStats {
+ sessionId: string
+ provider: string
+ model: string
+ calls: number
+ inputTokens: number
+ cacheReadTokens: number
+ cacheWriteTokens: number
+ outputTokens: number
+ contextWindow?: number
+ contextUsedTokens?: number
+ omittedMessages?: number
+ updatedAt: number
+}
+
 export interface FeedSnapshot {
   connected: boolean
   activities: Readonly<Record<string, Activity>>
   notice: Notice | null
+ stats: Readonly<Record<string, AdvisorStats>>
 }
 
 export const EMPTY_SELECTION: AdvisorSelection = { enabled: false, provider: '', model: '', reasoningEffort: '' }
@@ -138,6 +158,32 @@ export function selectionUsable(selection: AdvisorSelection | undefined): select
 
 export function selectionFollowsMain(selection: AdvisorSelection | undefined): boolean {
   return Boolean(selection && selection.enabled && selection.followMain === true)
+}
+
+/** A selection names an advisor model (explicitly or by following the main model). */
+export function selectionHasAdvisorModel(selection: AdvisorSelection | undefined): boolean {
+  return Boolean(selection && (selection.followMain === true || (selection.provider.trim() && selection.model.trim())))
+}
+
+/** Whether this session currently has an active advisor for the quick composer toggle. */
+export function advisorSelectionActive(selection: AdvisorSelection | undefined): boolean {
+  return Boolean(selection && selection.enabled === true && selectionHasAdvisorModel(selection))
+}
+
+/**
+ * Next stored per-session selection for the quick composer toggle.
+ * Turning off keeps the chosen model/effort/context window so turning it back
+ * on restores the same advisor. Turning on a legacy "none" entry that has no
+ * stored model falls back to the configured default advisor, else follow-main.
+ */
+export function nextAdvisorToggleSelection(config: AdvisorConfig, selection: AdvisorSelection): AdvisorSelection {
+  if (advisorSelectionActive(selection)) return { ...selection, enabled: false }
+  if (selectionHasAdvisorModel(selection)) return { ...selection, enabled: true }
+  const defaultSelection = selectionForSession({ ...config, sessions: {} }, undefined)
+  if (defaultSelection && selectionHasAdvisorModel(defaultSelection)) {
+    return { ...defaultSelection, enabled: true }
+  }
+  return { enabled: true, followMain: true, provider: '', model: '', reasoningEffort: '' }
 }
 
 export function selectionForSession(config: AdvisorConfig | undefined, sessionId?: string): AdvisorSelection {
@@ -192,7 +238,7 @@ interface FeedClient {
  * reconnect cannot leave a stale progress strip behind.
  */
 export class ActivityFeed {
-  private state: FeedSnapshot = { connected: false, activities: {}, notice: null }
+ private state: FeedSnapshot = { connected: false, activities: {}, notice: null, stats: {} }
   private readonly listeners = new Set<() => void>()
   private source: EventSource | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -253,9 +299,14 @@ export class ActivityFeed {
       for (const activity of message.activities) {
         if (activity && typeof activity.sessionId === 'string') activities[activity.sessionId] = activity
       }
-      this.publish({ ...this.state, activities })
+ const stats = this.readStats(message.stats)
+ this.publish({ ...this.state, activities, stats: stats ?? this.state.stats })
       return
     }
+ if (message.type === 'stats' && message.stats?.sessionId) {
+ this.publish({ ...this.state, stats: { ...this.state.stats, [message.stats.sessionId]: message.stats } })
+ return
+ }
     if (message.type === 'running' && message.activity?.sessionId) {
       this.publish({ ...this.state, activities: { ...this.state.activities, [message.activity.sessionId]: message.activity } })
       return
@@ -264,9 +315,10 @@ export class ActivityFeed {
       const s = message.settlement
       const activities = { ...this.state.activities }
       if (activities[s.sessionId]?.id === s.id) delete activities[s.sessionId]
+ const stats = message.stats?.sessionId ? { ...this.state.stats, [s.sessionId]: message.stats } : this.state.stats
       const interesting = s.outcome === 'no_concerns' || (s.outcome !== 'advice' && s.outcome !== 'truncated')
       if (!interesting) {
-        this.publish({ ...this.state, activities })
+        this.publish({ ...this.state, activities, stats })
         return
       }
       const notice: Notice = {
@@ -280,7 +332,7 @@ export class ActivityFeed {
         durationMs: Number(s.durationMs) || 0,
         receivedAt: Date.now(),
       }
-      this.publish({ ...this.state, activities, notice })
+      this.publish({ ...this.state, activities, notice, stats })
       if (this.noticeTimer !== undefined) clearTimeout(this.noticeTimer)
       this.noticeTimer = setTimeout(() => {
         this.noticeTimer = undefined
@@ -288,6 +340,15 @@ export class ActivityFeed {
       }, 5_000)
     }
   }
+
+ private readStats(raw: unknown): Record<string, AdvisorStats> | undefined {
+ if (!Array.isArray(raw)) return undefined
+ const stats: Record<string, AdvisorStats> = {}
+ for (const item of raw) {
+ if (item && typeof item.sessionId === 'string') stats[item.sessionId] = item
+ }
+ return stats
+ }
 
   clearNotice(seq: number): void {
     if (this.state.notice?.seq !== seq) return

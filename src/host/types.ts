@@ -9,6 +9,8 @@ export interface AdvisorSelection {
   reasoningEffort: string
   /** Default/override mode: reuse the session's current main model as the advisor. */
   followMain?: boolean
+  /** Optional advisor-only context window cap in tokens; absent/0 follows the selected model's window. */
+  contextWindow?: number
 }
 
 export interface AdvisorConfig {
@@ -20,6 +22,8 @@ export interface AdvisorConfig {
   promptPresets: Record<string, AdvisorPromptPreset>
   defaultPromptPreset: string
   promptPresetBySession: Record<string, string>
+ /** Show advisor cache-hit and context-usage statistics in the quick menu and settings. */
+ showUsage?: boolean
 }
 
 /** Editable wording for one named prompt preset. Missing fields fall back to built-ins. */
@@ -72,6 +76,10 @@ export interface AdvisorResult {
   failureReason?: string
   /** Structured provider failure code when available (for example AUTH or TRANSPORT). */
   failureCode?: string
+ /** Effective advisor context window used for the last request, when resolved. */
+ contextWindow?: number
+ /** Prompt tokens of the last request: provider-reported input plus cache tokens, or the local estimate when usage is missing. */
+ contextUsedTokens?: number
 }
 
 export interface AdvisorActivity {
@@ -96,6 +104,12 @@ export interface AdvisorSettlement {
   displayText?: string
   summary?: string
   failureReason?: string
+ provider?: string
+ model?: string
+ usage?: AdvisorUsage
+ contextWindow?: number
+ contextUsedTokens?: number
+ omittedMessages?: number
 }
 
 /** The small part of the DSH host Context this plugin uses, kept structural for portability. */
@@ -129,4 +143,23 @@ export interface HostContentBlock {
 
 export interface LiveConfig<T> {
   get(): T
+}
+
+/** Process-local aggregate of advisor usage for one session and one advisor model. */
+export interface AdvisorUsageStats {
+ sessionId: string
+ provider: string
+ model: string
+ /** Consultations that reported usage. */
+ calls: number
+ /** Provider-reported uncached input tokens. */
+ inputTokens: number
+ cacheReadTokens: number
+ cacheWriteTokens: number
+ outputTokens: number
+ /** Last request's effective context window and prompt tokens. */
+ contextWindow?: number
+ contextUsedTokens?: number
+ omittedMessages?: number
+ updatedAt: number
 }

@@ -1,6 +1,7 @@
 /** Live plugin configuration, normalization and per-session advisor lookup. */
 import Schema from '@deepseek-ai/schemastery'
 import type { AdvisorConfig, AdvisorMode, AdvisorPromptPreset, AdvisorSelection } from './types.ts'
+import { MAX_ADVISOR_CONTEXT_WINDOW, normalizeContextWindowOverride } from './budget.ts'
 
 export const ADVISOR_NS = 'dsh-advisor'
 export const DEFAULT_REVIEW_EVERY_STEPS = 10
@@ -29,12 +30,14 @@ const selectionSchema = Schema.object({
   provider: Schema.string().default(''),
   model: Schema.string().default(''),
   reasoningEffort: Schema.string().default(''),
+  contextWindow: Schema.natural().min(0).max(MAX_ADVISOR_CONTEXT_WINDOW).default(0).description('Optional advisor-only context window in tokens. 0 follows the selected model window; an override can only lower it.'),
 }).default({
   enabled: false,
   followMain: false,
   provider: '',
   model: '',
   reasoningEffort: '',
+  contextWindow: 0,
 })
 
 const optionalPrompt = Schema.string()
@@ -65,6 +68,7 @@ export const Config: any = Schema.object({
   promptPresets: Schema.dict(promptPresetSchema).default({}).description('Named editable prompt presets. Empty/missing fields fall back to built-ins.'),
   defaultPromptPreset: Schema.string().default('').description('Default prompt preset id; empty uses built-ins.'),
   promptPresetBySession: Schema.dict(Schema.string()).default({}).description('Per-session prompt preset override; empty inherits the default.'),
+ showUsage: Schema.boolean().default(true).description('Show the advisor cache-hit average and current context occupancy in the quick menu and settings.'),
 }).volatile()
 
 /** Accept both the live Loader reference and a detached object (tests / older Hosts). */
@@ -86,12 +90,14 @@ export function normalizeSelection(raw: unknown): AdvisorSelection {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { ...EMPTY_SELECTION }
   const value = raw as Record<string, unknown>
   const followMain = value.followMain === true
+  const contextWindow = normalizeContextWindowOverride(value.contextWindow)
   return {
     enabled: value.enabled === true,
     ...(followMain ? { followMain: true } : {}),
     provider: followMain ? '' : typeof value.provider === 'string' ? value.provider.trim() : '',
     model: followMain ? '' : typeof value.model === 'string' ? value.model.trim() : '',
     reasoningEffort: followMain ? '' : typeof value.reasoningEffort === 'string' ? value.reasoningEffort.trim() : '',
+    ...(contextWindow > 0 ? { contextWindow } : {}),
   }
 }
 
@@ -152,6 +158,7 @@ export function normalizeConfig(raw: unknown): AdvisorConfig {
     promptPresets,
     defaultPromptPreset,
     promptPresetBySession,
+ showUsage: value.showUsage !== false,
   }
 }
 
@@ -185,7 +192,11 @@ export function resolveSelection(selection: AdvisorSelection | undefined, mainSe
     const provider = typeof mainSelection?.provider === 'string' ? mainSelection.provider.trim() : ''
     const model = typeof mainSelection?.model === 'string' ? mainSelection.model.trim() : ''
     if (!provider || !model) return undefined
-    return { enabled: true, followMain: true, provider, model, reasoningEffort: selection.reasoningEffort || mainSelection?.reasoningEffort || '' }
+    return {
+      enabled: true, followMain: true, provider, model,
+      reasoningEffort: selection.reasoningEffort || mainSelection?.reasoningEffort || '',
+      ...(selection.contextWindow && selection.contextWindow > 0 ? { contextWindow: selection.contextWindow } : {}),
+    }
   }
   if (!selection.provider.trim() || !selection.model.trim()) return undefined
   return selection

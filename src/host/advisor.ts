@@ -18,7 +18,7 @@ import {
 } from './prompts.ts'
 import { extractSystemPrompt, serializeTranscript } from './transcript.ts'
 import {
-  estimateTextTokens, MIN_TRANSCRIPT_BUDGET_TOKENS, resolveAdvisorInputLimit,
+  estimateTextTokens, MIN_TRANSCRIPT_BUDGET_TOKENS, resolveAdvisorContextWindow, resolveAdvisorInputLimit,
   resolveAdvisorOutputBudget, resolveTranscriptBudget, TRANSCRIPT_IMAGE_TOKEN_ESTIMATE,
 } from './budget.ts'
 import type {
@@ -382,14 +382,18 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
       const requestedOutput = typeof callConfig?.maxTokens === 'number' && callConfig.maxTokens > 0
         ? callConfig.maxTokens
         : info?.defaultMaxTokens
-      const outputBudget = resolveAdvisorOutputBudget(info?.context?.contextWindow, requestedOutput)
+      // The advisor normally uses the selected model's real context window. A
+      // per-selection override may only shrink it; all advisor-side budgets and
+      // the final materialized-request check use this same effective window.
+      const effectiveWindow = resolveAdvisorContextWindow(info?.context?.contextWindow, selection.contextWindow)
+      const outputBudget = resolveAdvisorOutputBudget(effectiveWindow, requestedOutput)
       // Provider hard input limit minus the advisor's own system prompt, then
       // token-budgeted deterministic transcript slicing (first task + newest
       // messages; never an extra LLM compaction call). Missing metadata falls
       // back to 128K/8K defaults. Custom prompts are measured as sent.
-      const budgetTokens = resolveTranscriptBudget(info?.context?.contextWindow, outputBudget, systemPrompt)
+      const budgetTokens = resolveTranscriptBudget(effectiveWindow, outputBudget, systemPrompt)
       if (budgetTokens < MIN_TRANSCRIPT_BUDGET_TOKENS) {
-        const message = `The advisor prompt is too large for the selected model's context window (${systemPrompt.length} system-prompt characters leave no room for the conversation). Shorten the preset or choose a model with a larger context window.`
+        const message = `The advisor prompt is too large for the advisor's effective context window (${effectiveWindow} tokens; ${systemPrompt.length} system-prompt characters leave no room for the conversation). Shorten the preset, raise the advisor context window, or choose a model with a larger context window.`
         const base = baseResult(request, startedAt, now)
         return {
           ...base, omittedMessages: 0, outcome: 'provider_error', text: message, modelText: message, displayText: message,
@@ -414,14 +418,14 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
       // serializeTranscript deliberately keeps the newest message even when it
       // alone exceeds the budget. Recheck the final materialized request before
       // sending: system + every text/image block + explicit maxTokens must fit.
-      const inputLimit = resolveAdvisorInputLimit(info?.context?.contextWindow, outputBudget)
+      const inputLimit = resolveAdvisorInputLimit(effectiveWindow, outputBudget)
       let finalInputTokens = estimateTextTokens(systemPrompt)
       for (const block of transcript.content) {
         if (block.type === 'text') finalInputTokens += estimateTextTokens(block.text)
         else if (block.type === 'image') finalInputTokens += TRANSCRIPT_IMAGE_TOKEN_ESTIMATE
       }
       if (finalInputTokens > inputLimit) {
-        const message = `The advisor request does not fit the model's safe input budget even after transcript trimming (input ${finalInputTokens} tokens; allowed input ${inputLimit}; reserved output ${outputBudget}; model window ${info?.context?.contextWindow ?? 'unknown'}). Send a smaller newest message, lower the output allowance, or choose a model with a larger context window.`
+        const message = `The advisor request does not fit the advisor's safe input budget even after transcript trimming (input ${finalInputTokens} tokens; allowed input ${inputLimit}; reserved output ${outputBudget}; effective advisor window ${effectiveWindow}). Send a smaller newest message, raise the advisor context window, lower the output allowance, or choose a model with a larger context window.`
         const base = baseResult(request, startedAt, now)
         return {
           ...base, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message,
@@ -524,12 +528,16 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
         break
       }
 
+ const contextStats = {
+ contextWindow: effectiveWindow,
+ contextUsedTokens: usage ? usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens : finalInputTokens,
+ }
       const base = baseResult(request, startedAt, now)
       if (signal.aborted) return abortedSettlement()
       if (finish && (finish.kind === 'error' || finish.kind === 'aborted')) {
         const reason = shortReason(finish.failure?.message ?? `stopped with ${finish.kind}`)
         const message = providerFailureText(reason)
-        return { ...base, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message, failureReason: reason, ...(typeof finish.failure?.code === 'string' ? { failureCode: finish.failure.code } : {}), ...(usage ? { usage } : {}) }
+        return { ...base, ...contextStats, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message, failureReason: reason, ...(typeof finish.failure?.code === 'string' ? { failureCode: finish.failure.code } : {}), ...(usage ? { usage } : {}) }
       }
 
       const raw = text.trim()
@@ -537,18 +545,18 @@ export async function runConsultation(deps: AdvisorDependencies, request: Consul
       if (!raw) {
         const reason = truncated ? 'the advisor model reached its output limit before writing advice' : 'the advisor model returned an empty response'
         const message = providerFailureText(reason)
-        return { ...base, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message, failureReason: reason, ...(usage ? { usage } : {}) }
+        return { ...base, ...contextStats, omittedMessages, outcome: 'provider_error', text: message, modelText: message, displayText: message, failureReason: reason, ...(usage ? { usage } : {}) }
       }
 
       if (kind !== 'tool' && isNoConcerns(raw)) {
-        return { ...base, omittedMessages, outcome: 'no_concerns', text: NO_CONCERNS, modelText: prompts.noConcernsText, displayText: '', ...(usage ? { usage } : {}) }
+        return { ...base, ...contextStats, omittedMessages, outcome: 'no_concerns', text: NO_CONCERNS, modelText: prompts.noConcernsText, displayText: '', ...(usage ? { usage } : {}) }
       }
       if (kind !== 'tool') {
         const fitted = fitAdvice(raw, deps.maxAdviceChars)
-        return { ...base, omittedMessages, outcome: truncated ? 'truncated' : 'advice', text: fitted, modelText: fitted, displayText: fitted, ...(usage ? { usage } : {}) }
+        return { ...base, ...contextStats, omittedMessages, outcome: truncated ? 'truncated' : 'advice', text: fitted, modelText: fitted, displayText: fitted, ...(usage ? { usage } : {}) }
       }
       const finalText = truncated ? `${raw}${ADVISOR_TEXTS.truncatedNote}` : raw
-      return { ...base, omittedMessages, outcome: truncated ? 'truncated' : 'advice', text: finalText, modelText: finalText, displayText: finalText, ...(usage ? { usage } : {}) }
+      return { ...base, ...contextStats, omittedMessages, outcome: truncated ? 'truncated' : 'advice', text: finalText, modelText: finalText, displayText: finalText, ...(usage ? { usage } : {}) }
     }, request.signal, deps.timeoutMs ?? ADVISOR_CALL_TIMEOUT_MS)
   } catch (error) {
     if (error instanceof AdvisorTimeoutError) {

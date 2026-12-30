@@ -12,7 +12,7 @@ An independent, open-source advisor plugin for [DeepSeek Harness](https://github
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-D9A866?style=flat-square)](LICENSE)
 ![DSH](https://img.shields.io/badge/DeepSeek%20Harness-0.3.0--rc.2-17120C?style=flat-square)
-[![Tests](https://img.shields.io/badge/tests-63%20passing-68764A?style=flat-square)](#build-and-test)
+[![Tests](https://img.shields.io/badge/tests-67%20passing-68764A?style=flat-square)](#build-and-test)
 
 **English** · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
@@ -55,13 +55,14 @@ More key art: **[16:9 cover PNG](promo/cover.png) / [JPG](promo/cover.jpg)** · 
 ## What you get
 
 - **Default-on for every new session.** Turn Advisor on once in **Settings → Advisor**. Every new session gets an advisor automatically. Pick a **default advisor model**, or choose **Follow the main model** to match each session’s current main model. For a fixed default model, choose its **default reasoning effort** right in Settings from the levels that model supports (for example low / medium / high). Existing sessions with their own saved choice keep it.
+- **A switch right on the composer.** When Advisor is enabled, a compact 顾问 / Advisor toggle next to the model selector turns it off for the current session in one click (for small tasks that do not need a reviewer) and restores that session's advisor, model and context cap in one click. New sessions still follow the default.
 - **Three moments to speak up.**
   - **On demand (`tool`)** — the main model calls the zero-argument `advisor` tool when it wants a second opinion.
   - **Regular reviews (`proactive`)** — every N assistant steps, and once more before final delivery. Quiet when there is nothing to say.
   - **Before delivery** — gated to real work turns; a revision after advice is not reviewed twice.
 - **A real model picker, not a hard-coded name.** Native **Advisor** section in the model menu: provider-grouped catalog, badges, reasoning-effort controls, and an explicit **follow the main model** option. Per-session overrides are stored separately from the default.
 - **Vision-aware.** Models that declare image input receive native image blocks; text-only advisors get a clear `[image omitted]` note. Works across tool, periodic and final reviews.
-- **A complete transcript, tightly budgeted.** Advisor calls receive system prompt, user/assistant turns, thinking, tool calls and results with escaping, then fit to the reviewer’s context window by deterministic head/tail selection.
+- **A complete transcript, tightly budgeted.** Advisor calls receive system prompt, user/assistant turns, thinking, tool calls and results with escaping, then fit to the reviewer’s context window by deterministic head/tail selection. The advisor follows its model’s context window by default; an advisor-only context length (preset or custom tokens, never above the model’s real window) can be set for the default and per session to save usage or keep the review focused, without changing the main model’s budget.
 - **Editable prompt presets.** In **Settings → Advisor → Prompt presets**, edit every reviewer-facing and main-model-facing slot: tool / regular-review / pre-delivery system prompts, review notes, advisor tool description and usage guidance, advice preambles and the “no concerns” message. Create, rename, save, save-as, update or delete named versions and choose a default. Each session can switch presets from the model-menu Advisor popup; deleting a preset clears stale default/session references. See [docs/prompt-presets.md](docs/prompt-presets.md).
 - **Timeline-aware reviews.** When DSH Timeline is active, the advisor receives a bounded, read-only snapshot of the active task tree — status counts, tasks, priority, done ratio and blocked notes. Task text is escaped and treated as untrusted data, never instructions. The advisor is asked to flag tasks marked done without evidence and stalled, blocked or P0 items. Missing Timeline silently falls back. See [docs/timeline-integration.md](docs/timeline-integration.md).
 - **Native DSH surfaces, light and dark.** Settings, model-menu entry and pane, advisor tool row, composer activity strip over same-origin SSE. No extra port, no telemetry, no key storage.
@@ -126,7 +127,7 @@ When Advisor runs, the current session transcript — system prompt, messages, t
 ```bash
 npm run typecheck   # offline TypeScript check with minimal React shim
 npm run build       # rebuild lib/index.js + lib/client.js
-npm test            # 63 unit/lifecycle tests
+npm test            # 67 unit/lifecycle tests
 ```
 
 Tests cover config normalization and default/follow-main resolution, tool/proactive/final state machines, prompts and transcript escaping, timeouts/cancellation/retries, stale-advice guards, compaction/Goal boundaries, tokenizer parity and fuzzing. Build uses the workspace’s `tsdown`; the release tarball ships built output.

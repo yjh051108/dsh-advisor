@@ -18,6 +18,7 @@ import {
 } from './model.ts'
 import { ADVISOR_CSS } from './styles.ts'
 import type { AdvisorKey } from './locales.ts'
+import { ContextWindowControl } from './ContextWindowControl.tsx'
 
 export interface AdvisorMenuInjected {
   form: ConfigFormLike<AdvisorConfig>
@@ -259,7 +260,7 @@ export function AdvisorMenuPane(props: AdvisorMenuPaneProps) {
           className={`dsh-ma-option${!usable && !followsMain ? ' is-selected' : ''}`}
           data-testid="advisor-option-none"
           disabled={disabled}
-          onClick={() => { if (usable || followsMain) choose({ enabled: false, followMain: false, provider: selection.provider, model: selection.model, reasoningEffort: selection.reasoningEffort }) }}
+          onClick={() => { if (usable || followsMain) choose({ enabled: false, followMain: false, provider: selection.provider, model: selection.model, reasoningEffort: selection.reasoningEffort, ...(selection.contextWindow ? { contextWindow: selection.contextWindow } : {}) }) }}
         >
           <span className="dsh-ma-check">{!usable && !followsMain && <CheckIcon size={14} />}</span>
           <span className="dsh-ma-option-name">{t('menu.none')}</span>
@@ -304,6 +305,9 @@ export function AdvisorMenuPane(props: AdvisorMenuPaneProps) {
                 choose({
                   enabled: true, followMain: false, provider: group.id, model: model.id,
                   reasoningEffort: previous ? (selection.reasoningEffort || model.reasoning?.defaultEffort || '') : (model.reasoning?.defaultEffort ?? ''),
+                  // Keep the advisor-only window cap for the same model; a
+                  // different model starts from its own automatic window.
+                  ...(previous && selection.contextWindow ? { contextWindow: selection.contextWindow } : {}),
                 })
               }
               return (
@@ -334,7 +338,7 @@ export function AdvisorMenuPane(props: AdvisorMenuPaneProps) {
                               data-testid={`advisor-effort-${group.id}/${model.id}/${effort.id}`}
                               title={effort.description || effort.name}
                               disabled={disabled}
-                              onClick={() => { if (!checked || !usable) choose({ enabled: true, followMain: false, provider: group.id, model: model.id, reasoningEffort: effort.id }) }}
+                              onClick={() => { if (!checked || !usable) choose({ enabled: true, followMain: false, provider: group.id, model: model.id, reasoningEffort: effort.id, ...(selection.contextWindow ? { contextWindow: selection.contextWindow } : {}) }) }}
                             >
                               <span className="dsh-ma-check">{checked && <CheckIcon size={12} />}</span>
                               <span className="dsh-ma-option-name">{effort.name || effort.id}</span>
@@ -349,6 +353,24 @@ export function AdvisorMenuPane(props: AdvisorMenuPaneProps) {
             })}
           </React.Fragment>
         ))}
+
+        {(usable || followsMain) && (
+          <div className="dsh-ma-menu-context" data-testid="advisor-menu-context-setting">
+            <div className="dsh-ma-prompt-picker-head">
+              <span className="dsh-ma-prompt-picker-title">{t('context.title')}</span>
+              <span className="dsh-ma-prompt-picker-sub">{t('context.menuHint')}</span>
+            </div>
+            <div className="dsh-ma-context-menu-body">
+              <ContextWindowControl
+                value={selection.contextWindow ?? 0}
+                disabled={disabled}
+                t={t}
+                testId="advisor-menu-context-window"
+                onSave={(tokens: number) => saveSelection({ ...selection, enabled: true, contextWindow: tokens })}
+              />
+            </div>
+          </div>
+        )}
 
         <div className="dsh-ma-prompt-picker" data-testid="advisor-prompt-preset-picker">
           <div className="dsh-ma-prompt-picker-head">

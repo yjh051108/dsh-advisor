@@ -26,6 +26,9 @@ export const DEFAULT_CONTEXT_WINDOW = 128_000
 export const DEFAULT_MAX_OUTPUT_TOKENS = 8_192
 export const TRANSCRIPT_IMAGE_TOKEN_ESTIMATE = 4_800
 export const MIN_TRANSCRIPT_BUDGET_TOKENS = 256
+/** Smallest and largest advisor-only context window override accepted from configuration. */
+export const MIN_ADVISOR_CONTEXT_WINDOW = 4_096
+export const MAX_ADVISOR_CONTEXT_WINDOW = 4_000_000
 export const MAIN_COMPACTION_THRESHOLD_RATIO = 0.8
 export const MAIN_COMPACTION_HEADROOM_TOKENS = 65_536
 
@@ -178,6 +181,27 @@ export function estimateTextTokens(text: string | undefined): number {
   return countText(text).tokens
 }
 
+/** Valid positive advisor context-window override in tokens; anything else means "follow the model". */
+export function normalizeContextWindowOverride(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value)
+    && value >= MIN_ADVISOR_CONTEXT_WINDOW && value <= MAX_ADVISOR_CONTEXT_WINDOW
+    ? value
+    : 0
+}
+
+/**
+ * Effective advisor context window: the selected model's reported window by
+ * default, optionally capped by an advisor-only override. An override can only
+ * shrink the window; it never promises more room than the provider model has.
+ * Missing model metadata falls back to the 128K default.
+ */
+export function resolveAdvisorContextWindow(modelWindow: unknown, override?: unknown): number {
+  const reported = positive(modelWindow)
+  const model = reported > 0 ? Math.floor(reported) : DEFAULT_CONTEXT_WINDOW
+  const requested = normalizeContextWindowOverride(override)
+  return requested > 0 ? Math.min(requested, model) : model
+}
+
 function positive(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 }
@@ -197,19 +221,22 @@ export function resolveAdvisorInputLimit(contextWindow: unknown, configuredMaxOu
   // Never reserve more output than the window itself; a nonsensical value
   // should shrink the input budget to its floor, not produce a negative limit.
   const effectiveOutput = Math.min(configuredOutput, window)
-  const hardCapacity = window - effectiveOutput - CONTEXT_SAFETY_MARGIN_TOKENS
-  const original = Math.min(
-    Math.floor(window * CONTEXT_INPUT_RATIO),
-    window - CONTEXT_RESERVE_TOKENS,
-    hardCapacity,
-  )
-  if (original >= MIN_TRANSCRIPT_BUDGET_TOKENS) return Math.floor(original)
   const half = Math.floor(window / 2)
-  // Fixed reserves can exceed a tiny window. Reserve at most half for input,
-  // but never pretend input fits when the requested output itself leaves less
-  // than half a window for messages.
-  if (effectiveOutput > half) return Math.max(0, Math.min(half, hardCapacity))
-  return Math.max(Math.min(MIN_TRANSCRIPT_BUDGET_TOKENS, half), half)
+  // The output alone leaves less than half a window for messages: keep the
+  // input at what remains (never more than half).
+  if (effectiveOutput > half) return Math.max(0, Math.min(half, window - effectiveOutput))
+  // Fixed reserves must not starve small windows. The 16K reserve is itself
+  // capped at half the window, so the limit is continuous across 16K–32K:
+  // growing the window never lowers the input allowance.
+  const reserve = Math.min(CONTEXT_RESERVE_TOKENS, half)
+  const bounded = Math.min(
+    Math.floor(window * CONTEXT_INPUT_RATIO),
+    window - reserve,
+    window - effectiveOutput - CONTEXT_SAFETY_MARGIN_TOKENS,
+  )
+  // At least half the window stays available for input whenever output fits in
+  // the other half; fixed safety margins only shave room above that floor.
+  return Math.max(0, Math.floor(Math.max(half, bounded)))
 }
 
 /**
@@ -228,6 +255,28 @@ export function resolveAdvisorOutputBudget(contextWindow: unknown, desiredOutput
 }
 
 /**
+ * Tiny-window input fallback for the MAIN model's working limit. Kept separate
+ * from the advisor-specific input budget so changing advisor context settings
+ * can never alter main-model context protection. Uses the original fixed
+ * reserves, including the full 2K safety margin whenever output fits in half
+ * the window.
+ */
+function resolveMainTinyWindowInputFallback(window: number, requestedOutputTokens: number): number {
+  const configuredOutput = positive(requestedOutputTokens) || DEFAULT_MAX_OUTPUT_TOKENS
+  const effectiveOutput = Math.min(configuredOutput, window)
+  const hardCapacity = window - effectiveOutput - CONTEXT_SAFETY_MARGIN_TOKENS
+  const original = Math.min(
+    Math.floor(window * CONTEXT_INPUT_RATIO),
+    window - CONTEXT_RESERVE_TOKENS,
+    hardCapacity,
+  )
+  if (original >= MIN_TRANSCRIPT_BUDGET_TOKENS) return Math.floor(original)
+  const half = Math.floor(window / 2)
+  if (effectiveOutput > half) return Math.max(0, Math.min(half, hardCapacity))
+  return Math.max(Math.min(MIN_TRANSCRIPT_BUDGET_TOKENS, half), half)
+}
+
+/**
  * Working input ceiling for the main model before DSH's automatic pressure
  * compaction. DSH defaults to min(0.8 * window, window - reservedCompletion - 65,536).
  * The request's effective maxTokens (not a capped 16K guess) is the reserved
@@ -241,7 +290,7 @@ export function resolveMainWorkingLimit(contextWindow: unknown, requestMaxTokens
   const pressureBudget = window - reserved - MAIN_COMPACTION_HEADROOM_TOKENS
   const threshold = Math.floor(Math.min(window * MAIN_COMPACTION_THRESHOLD_RATIO, pressureBudget))
   if (threshold >= MIN_TRANSCRIPT_BUDGET_TOKENS) return threshold
-  return Math.max(0, Math.floor(resolveAdvisorInputLimit(window, reserved || undefined)))
+  return Math.max(0, Math.floor(resolveMainTinyWindowInputFallback(window, reserved)))
 }
 
 /** Tokens left for the quoted transcript after reserving the advisor's own system prompt. */
