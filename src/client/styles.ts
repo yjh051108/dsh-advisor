@@ -43,6 +43,7 @@ export const ADVISOR_CSS = `
 .dsh-ma-quick-stat-note { color: var(--dsw-alias-label-tertiary, #858b94); font-size: 10.5px; line-height: 14px; text-align: right; font-variant-numeric: tabular-nums; }
 .dsh-ma-quick-empty { color: var(--dsw-alias-label-tertiary, #858b94); font-size: 11px; line-height: 15px; }
 .dsh-ma-quick-error { color: var(--dsw-alias-state-error-primary, #cf3c3c); font-size: 11px; line-height: 15px; }
+.dsh-ma-quick-update { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #3b6cff) 10%, transparent); color: var(--dsw-alias-label-primary, #1f2328); font-size: 11.5px; line-height: 16px; }
 .dsh-ma-settings { display: flex; flex-direction: column; gap: 2px; width: 100%; max-width: 860px; padding: 2px 0 24px; }
 .dsh-ma-row { display: flex; align-items: center; gap: 24px; width: 100%; padding: 10px 12px; border-radius: 12px; transition: background-color .14s ease; }
 .dsh-ma-row:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.07)); }

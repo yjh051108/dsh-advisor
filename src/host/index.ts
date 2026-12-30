@@ -22,6 +22,7 @@ import {
   type AdvisorDependencies,
 } from './advisor.ts'
 import { AdvisorActivityHub, ADVISOR_ACTIVITY_PATH } from './activity.ts'
+import { checkAdvisorUpdate, shouldCheckAdvisorUpdate, ADVISOR_UPDATE_INTERVAL_MS } from './update.ts'
 import { goalCompletedInStretch } from './goal.ts'
 import { readTimelineContext, buildTimelineContext } from './timeline-context.ts'
 import { estimateTextTokens, resolveAdvisorInputLimit, resolveMainWorkingLimit, TRANSCRIPT_IMAGE_TOKEN_ESTIMATE } from './budget.ts'
@@ -63,6 +64,7 @@ import type {
 } from './types.ts'
 
 export { Config, ADVISOR_ACTIVITY_PATH }
+export { checkAdvisorUpdate, shouldCheckAdvisorUpdate, installedAdvisorVersion, compareVersions, ADVISOR_PACKAGE_NAME, ADVISOR_GITHUB_REPO, ADVISOR_UPDATE_INTERVAL_MS } from './update.ts'
 export { readTimelineContext, buildTimelineContext } from './timeline-context.ts'
 export { runConsultation, fitAdvice, isNoConcerns, summaryForAdvice, wrapReviewMessage, adviceText }
 export { AdvisorActivityHub }
@@ -245,6 +247,9 @@ export function apply(ctx: any, configInput?: unknown, testOverrides?: Partial<A
   const autoReviewBackoff = new Map<string, AutoReviewBackoff>()
   const visible = new WeakSet<object>()
   let disposed = false
+ let updateTimer: ReturnType<typeof setTimeout> | undefined
+ let updateCheckedAt = 0
+ let updateChecking = false
  const toolDefinition = createToolDefinition(deps, () => ctx, readConfig, (sessionId) => states.get(sessionId), (sessionId, result) => { hub.recordUsage(sessionId, result) })
 
   const registry = {
@@ -539,6 +544,7 @@ export function apply(ctx: any, configInput?: unknown, testOverrides?: Partial<A
   })
 
   const refreshOnSettings = (): void => {
+ void runUpdateCheck(true)
     autoReviewBackoff.clear()
     refreshAllAgents()
   }
@@ -673,12 +679,35 @@ export function apply(ctx: any, configInput?: unknown, testOverrides?: Partial<A
     }
   })
 
+ const runUpdateCheck = async (force = false): Promise<void> => {
+ if (disposed || updateChecking) return
+ const now = Date.now()
+ if (!force && !shouldCheckAdvisorUpdate(updateCheckedAt, now)) return
+ updateChecking = true
+ try {
+ const result = await checkAdvisorUpdate()
+ updateCheckedAt = result.checkedAt || Date.now()
+ if (!disposed) hub.setUpdate(result)
+ } catch { /* update checks never affect advisor behavior */ } finally {
+ updateChecking = false
+ }
+ }
+ const scheduleUpdateCheck = (): void => {
+ if (disposed) return
+ updateTimer = setTimeout(() => {
+ void runUpdateCheck().finally(() => { scheduleUpdateCheck() })
+ }, updateCheckedAt === 0 ? 30_000 : ADVISOR_UPDATE_INTERVAL_MS)
+ updateTimer.unref?.()
+ }
+ scheduleUpdateCheck()
   ctx.effect(() => {
     return () => {
       disposed = true
       states.clear()
       pendingCompactions.clear()
-      autoReviewBackoff.clear()
+ autoReviewBackoff.clear()
+ if (updateTimer !== undefined) clearTimeout(updateTimer)
+ updateTimer = undefined
       hub.dispose()
     }
   }, 'dsh-advisor: close runtime')

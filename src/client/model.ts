@@ -143,10 +143,21 @@ export interface AdvisorStats {
  updatedAt: number
 }
 
+export interface AdvisorUpdate {
+ currentVersion: string
+ latestVersion: string
+ hasUpdate: boolean
+ source: 'registry' | 'github' | 'none'
+ url: string
+ checkedAt: number
+ error?: string
+}
+
 export interface FeedSnapshot {
   connected: boolean
   activities: Readonly<Record<string, Activity>>
   notice: Notice | null
+ update: AdvisorUpdate | null
  stats: Readonly<Record<string, AdvisorStats>>
 }
 
@@ -238,7 +249,7 @@ interface FeedClient {
  * reconnect cannot leave a stale progress strip behind.
  */
 export class ActivityFeed {
- private state: FeedSnapshot = { connected: false, activities: {}, notice: null, stats: {} }
+ private state: FeedSnapshot = { connected: false, activities: {}, notice: null, stats: {}, update: null }
   private readonly listeners = new Set<() => void>()
   private source: EventSource | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -300,11 +311,15 @@ export class ActivityFeed {
         if (activity && typeof activity.sessionId === 'string') activities[activity.sessionId] = activity
       }
  const stats = this.readStats(message.stats)
- this.publish({ ...this.state, activities, stats: stats ?? this.state.stats })
+ this.publish({ ...this.state, activities, stats: stats ?? this.state.stats, update: message.update ?? this.state.update })
       return
     }
  if (message.type === 'stats' && message.stats?.sessionId) {
  this.publish({ ...this.state, stats: { ...this.state.stats, [message.stats.sessionId]: message.stats } })
+ return
+ }
+ if (message.type === 'update') {
+ this.publish({ ...this.state, update: message.update ?? null })
  return
  }
     if (message.type === 'running' && message.activity?.sessionId) {

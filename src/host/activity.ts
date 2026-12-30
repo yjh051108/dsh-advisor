@@ -35,6 +35,7 @@ export class AdvisorActivityHub {
  private readonly running = new Map<string, AdvisorActivity>()
  private readonly clients = new Set<Client>()
  private readonly stats = new Map<string, AdvisorUsageStats>()
+ private updateState: any = null
 
  createActivity(input: Omit<AdvisorActivity, 'id'>): AdvisorActivity {
  return { id: randomUUID(), ...input }
@@ -51,6 +52,16 @@ export class AdvisorActivityHub {
  statsFor(sessionId: string): AdvisorUsageStats | undefined {
  const value = this.stats.get(sessionId)
  return value ? { ...value } : undefined
+ }
+
+ updateSnapshot(): any {
+ return this.updateState ? { ...this.updateState } : null
+ }
+
+ /** Broadcast an update-check result to connected clients. */
+ setUpdate(result: any): void {
+ this.updateState = result ? { ...result } : null
+ this.broadcast({ type: 'update', update: this.updateState })
  }
 
  /** Fold a consultation's usage into the session aggregate; optionally notify clients. */
@@ -116,8 +127,9 @@ export class AdvisorActivityHub {
  dispose(): void {
  this.running.clear()
  this.stats.clear()
+ this.updateState = null
  for (const client of [...this.clients]) {
- try { client(`data: ${JSON.stringify({ type: 'snapshot', activities: [], stats: [] })}\n\n`) } catch { /* closing */ }
+ try { client(`data: ${JSON.stringify({ type: 'snapshot', activities: [], stats: [], update: null })}\n\n`) } catch { /* closing */ }
  }
  this.clients.clear()
  }
@@ -142,7 +154,7 @@ export class AdvisorActivityHub {
  connection: 'keep-alive',
  'x-accel-buffering': 'no',
  })
- res.write(`data: ${JSON.stringify({ type: 'snapshot', activities: this.snapshot(), stats: this.statsSnapshot() })}\n\n`)
+ res.write(`data: ${JSON.stringify({ type: 'snapshot', activities: this.snapshot(), stats: this.statsSnapshot(), update: this.updateSnapshot() })}\n\n`)
  const client: Client = (payload) => { res.write(payload) }
  const off = this.subscribe(client)
  const heartbeat = setInterval(() => {

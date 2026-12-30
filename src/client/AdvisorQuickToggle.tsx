@@ -194,6 +194,11 @@ export function AdvisorQuickToggle({ form, feed, sessionId, t }: AdvisorQuickTog
  <span className="dsh-ma-quick-title">{t('quick.menuTitle')}</span>
  <span className="dsh-ma-quick-model" title={modelTitle}>{t('quick.modelLabel')} · {modelLabel}</span>
  </div>
+ {feedSnapshot.update && feedSnapshot.update.hasUpdate && (
+ <div className="dsh-ma-quick-update" data-testid="advisor-quick-update">
+ <span>{t('quick.updateAvailable', { version: feedSnapshot.update.latestVersion, current: feedSnapshot.update.currentVersion })}</span>
+ </div>
+ )}
  <div className="dsh-ma-quick-row">
  <div className="dsh-ma-quick-row-copy">
  <span className="dsh-ma-quick-row-title">{t('quick.sessionTitle')}</span>

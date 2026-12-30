@@ -43,6 +43,10 @@ import {
   TRANSCRIPT_IMAGE_TOKEN_ESTIMATE,
   goalCompletedInStretch,
   isAcceptedGoalCompletionResult,
+  compareVersions,
+  checkAdvisorUpdate,
+  shouldCheckAdvisorUpdate,
+  installedAdvisorVersion,
 } from '../lib/index.js'
 
 const system = (text = 'Base harness system prompt.') => ({ id: 'sys', role: 'system', content: [{ type: 'text', text }], source: { kind: 'system-prompt' } })
@@ -1579,6 +1583,11 @@ test('large transcripts stay linear and only materialize the task head plus newe
 
 test('runtime source imports no filesystem, process-spawn, raw network client or worker modules', async () => {
   const forbidden = /from\s+['"](?:node:)?(?:fs|fs\/promises|child_process|net|tls|http|https|dgram|worker_threads|cluster|inspector)['"]|\brequire\s*\(/
+  {
+    const source = await readFile(new URL('../src/host/update.ts', import.meta.url), 'utf8')
+    assert.doesNotMatch(source, /from\s+['"](?:node:)?(?:fs|fs\/promises|child_process|net|tls|http|dgram|worker_threads|cluster|inspector)['"]|\brequire\s*\(/, 'host/update.ts may only use node:https for update checks')
+    assert.doesNotMatch(source, /\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b/, 'host/update.ts must use node:https rather than fetch/WebSocket')
+  }
   for (const name of ['activity.ts', 'advisor.ts', 'brief.ts', 'budget.ts', 'config.ts', 'index.ts', 'prompts.ts', 'transcript.ts', 'types.ts']) {
     const source = await readFile(new URL(`../src/host/${name}`, import.meta.url), 'utf8')
     assert.doesNotMatch(source, forbidden, `host/${name} must not touch the filesystem, spawn processes or open raw sockets`)
@@ -1589,6 +1598,38 @@ test('runtime source imports no filesystem, process-spawn, raw network client or
     assert.doesNotMatch(source, forbidden, `client/${name} must not access the filesystem or spawn processes`)
     assert.doesNotMatch(source, /\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+WebSocket\b/, `client/${name} must not open arbitrary network clients`)
   }
+})
+
+test('update checks prefer npm, fall back to GitHub releases, and compare versions', async () => {
+  assert.equal(compareVersions('1.5.0', '1.5.0'), 0)
+  assert.equal(compareVersions('1.6.0', '1.5.0'), 1)
+  assert.equal(compareVersions('1.5.0', '1.6.0'), -1)
+  assert.equal(compareVersions('v1.5.0', '1.5.0'), 0)
+  assert.equal(compareVersions('1.5.0', '1.5.0-beta.1'), 1)
+  const current = installedAdvisorVersion()
+  assert.match(current, /^\d+\.\d+\.\d+/)
+  const registry = await checkAdvisorUpdate('1.5.0', async (url) => {
+    assert.match(url, /registry\.npmjs\.org/)
+    return { version: '1.6.0' }
+  })
+  assert.equal(registry.source, 'registry')
+  assert.equal(registry.latestVersion, '1.6.0')
+  assert.equal(registry.hasUpdate, true)
+  const github = await checkAdvisorUpdate('1.5.0', async (url) => {
+    if (url.includes('registry.npmjs.org')) throw new Error('HTTP 404')
+    assert.match(url, /api\.github\.com\/repos\/yjh051108\/dsh-advisor\/releases\/latest/)
+    return { tag_name: 'v1.6.0' }
+  })
+  assert.equal(github.source, 'github')
+  assert.equal(github.latestVersion, '1.6.0')
+  assert.equal(github.hasUpdate, true)
+  const offline = await checkAdvisorUpdate('1.5.0', async () => { throw new Error('offline') })
+  assert.equal(offline.source, 'none')
+  assert.equal(offline.hasUpdate, false)
+  assert.ok(offline.error)
+  assert.equal(shouldCheckAdvisorUpdate(0, 1000), true)
+  assert.equal(shouldCheckAdvisorUpdate(1000, 1000 + 5 * 60 * 60_000), false)
+  assert.equal(shouldCheckAdvisorUpdate(1000, 1000 + 6 * 60 * 60_000), true)
 })
 
 test('client bundle uses the DSH module-loader wrapper and registers all declared slots', async () => {
